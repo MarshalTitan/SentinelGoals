@@ -1,0 +1,361 @@
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.DutyState;
+using Dalamud.Interface.ImGuiNotification;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
+using Dalamud.Plugin.Services;
+using SentinelCore.Diagnostics;
+using SentinelCore.UI;
+
+namespace SentinelGoals;
+
+internal sealed partial class Feature : IDisposable
+{
+    private readonly Settings settings;
+    private readonly Action save;
+    private readonly IFramework? framework;
+    private readonly IPlayerState? player;
+    private readonly IClientState? client;
+    private readonly IDutyState? duties;
+    private readonly ICondition? conditions;
+    private readonly INotificationManager? notices;
+    private readonly GameLog? game;
+    private readonly SentinelSignals? sender;
+    private readonly IDisposable? listener;
+    private readonly ICallGateProvider<string>? hud;
+    private readonly ICallGateSubscriber<int>? scheduler;
+    private readonly List<ICallGateSubscriber<bool>> providerChecks = [];
+    private bool providerBusy;
+    private readonly Queue<SentinelSignal> pending = new();
+    private readonly HashSet<SignalSource> busy = [];
+    private readonly HashSet<Goal> verified = [];
+    private IEnumerator<int>? scan, index;
+    private ulong character;
+    private bool accepting, disposed;
+    private long nextScan, saveAt, nextWindow;
+    private int day = Goal.Day;
+    private string summary = "Waiting for character";
+    private string hudText = "";
+    private Goal[] pins = [];
+    private const string SavingFailed = "Save failed. Retrying shortly.";
+    private const string GameUnavailable = "A game log is unavailable. Previous progress kept.";
+    private string status = "";
+    internal Journal? Book { get; private set; }
+    internal int Window { get; set; } = -1;
+
+    public Feature(Settings settings, Action save, IDalamudPluginInterface? pi, IFramework? framework,
+        IPlayerState? player, IClientState? client, IUnlockState? unlocks, IDataManager? data,
+        IDutyState? duties, ICondition? conditions, INotificationManager? notices)
+    {
+        this.settings = settings;
+        this.save = save;
+        this.framework = framework;
+        this.player = player;
+        this.client = client;
+        this.duties = duties;
+        this.conditions = conditions;
+        this.notices = notices;
+        settings.OverlayRows = Math.Clamp(settings.OverlayRows, 1, 6);
+        settings.ReserveMinutes = Math.Clamp(settings.ReserveMinutes, 0, 120);
+        if (data != null && unlocks != null && player != null)
+            game = new(data, unlocks, player);
+        if (pi != null)
+        {
+            sender = new(pi, SignalSource.Goals);
+            listener = SentinelSignals.Listen(pi, Receive);
+            foreach (var endpoint in new[] { "SentinelSRank.Workflow.IsBusy", "SentinelTrain.Workflow.IsBusy", "SentinelLeves.Workflow.IsBusy" })
+            {
+                try { providerChecks.Add(pi.GetIpcSubscriber<bool>(endpoint)); }
+                catch { /* These plugins are optional. */ }
+            }
+            try { scheduler = pi.GetIpcSubscriber<int>("Sentinel.SentinelScheduler.Window.v1"); }
+            catch { scheduler = null; }
+            try
+            {
+                var endpoint = pi.GetIpcProvider<string>("Sentinel.SentinelGoals.Hud.v1");
+                endpoint.RegisterFunc(() => Volatile.Read(ref hudText));
+                hud = endpoint;
+            }
+            catch { hud = null; }
+        }
+        if (duties != null) duties.DutyCompleted += Cleared;
+        if (client != null) client.Logout += LoggedOut;
+        if (framework != null) framework.Update += Update;
+    }
+
+    public bool Command(string args)
+    {
+        if (args.Trim().Equals("overlay", StringComparison.OrdinalIgnoreCase))
+        {
+            settings.Overlay = !settings.Overlay;
+            Changed();
+            return true;
+        }
+        return false;
+    }
+
+    public string Summary() => Volatile.Read(ref summary);
+
+    private void Publish()
+    {
+        pins = Book?.Pinned.Take(settings.OverlayRows).ToArray() ?? [];
+        var text = Book?.Summary(day) ?? "Waiting for character";
+        Volatile.Write(ref summary, text);
+        Volatile.Write(ref hudText, Book is { ShareHud: true } && pins.Length != 0 ? text : "");
+    }
+
+    private void Changed(bool immediately = true)
+    {
+        Publish();
+        if (saveAt == 0) saveAt = Environment.TickCount64 + 1500;
+        if (immediately) Flush();
+    }
+
+    private void Flush()
+    {
+        if (saveAt == 0) return;
+        try
+        {
+            save();
+            if (status == SavingFailed) status = "";
+            saveAt = 0;
+        }
+        catch
+        {
+            status = SavingFailed;
+            saveAt = Environment.TickCount64 + 10000;
+        }
+    }
+
+    internal void SelectCharacter(ulong id)
+    {
+        lock (pending)
+        {
+            accepting = false;
+            pending.Clear();
+        }
+        Flush();
+        scan?.Dispose();
+        index?.Dispose();
+        scan = index = null;
+        verified.Clear();
+        busy.Clear();
+        status = "";
+        ResetEditor();
+        day = Goal.Day;
+        providerBusy = false;
+        Window = -1;
+        nextScan = Environment.TickCount64 + 2500;
+        nextWindow = 0;
+        character = id;
+        Book = id == 0 ? null : settings.Open(id);
+        Publish();
+        lock (pending) accepting = id != 0 && !disposed;
+    }
+
+    private void LoggedOut(int type, int code) => SelectCharacter(0);
+
+    private ulong CurrentId() => client?.IsLoggedIn == true && player?.IsLoaded == true ? player.ContentId : 0;
+
+    internal void Receive(SentinelSignal message)
+    {
+        if (message.Source is not (SignalSource.Train or SignalSource.SRank or SignalSource.Leves or SignalSource.Hub)) return;
+        if (Credit.From(message) == null && message.Kind is not (SignalKind.Busy or SignalKind.Idle or SignalKind.Stopped or SignalKind.Paused)) return;
+        lock (pending)
+        {
+            if (accepting && pending.Count < 256) pending.Enqueue(message);
+        }
+    }
+
+    internal void Drain()
+    {
+        for (int i = 0; i < 64; ++i)
+        {
+            SentinelSignal signal;
+            lock (pending)
+                if (!pending.TryDequeue(out signal)) break;
+            if (Credit.From(signal) is { } credit) Apply(credit);
+            else if (signal.Kind == SignalKind.Busy) busy.Add(signal.Source);
+            else busy.Remove(signal.Source);
+        }
+    }
+
+    private void Cleared(IDutyStateEventArgs args)
+    {
+        if (Book == null || character == 0 || CurrentId() != character) return;
+        // Duty events may arrive before the framework update on a UTC boundary.
+        RollDay();
+        Apply(new(Counter.Duties));
+        Apply(new(Counter.SpecificDuty, args.ContentFinderCondition.RowId));
+        if (client?.IsPvPExcludingDen == true) Apply(new(Counter.PvP));
+        sender?.Emit(SignalKind.DutyCompleted);
+    }
+
+    private void Apply(Credit credit)
+    {
+        if (Book == null) return;
+        foreach (var goal in Book.Goals)
+            if (credit.Matches(goal))
+            {
+                if (!goal.HasValue) goal.Observe(0, day);
+                Observe(goal, goal.Current + 1);
+            }
+    }
+
+    private void Observe(Goal goal, int value)
+    {
+        var previous = goal.Current;
+        var initialized = goal.HasValue;
+        var milestone = goal.Observe(value, day);
+        if (initialized == goal.HasValue && previous == goal.Current) return;
+        Changed(false);
+        if (milestone == 0) return;
+        sender?.Emit(SignalKind.Milestone, milestone);
+        if (settings.Notifications && notices != null)
+        {
+            try
+            {
+                notices.AddNotification(new Notification
+                {
+                    Title = milestone >= 100 ? "Goal complete" : $"Milestone reached  ·  {milestone}%",
+                    Content = $"{goal.Name}   {goal.Current:N0} / {goal.Target:N0}",
+                    Type = NotificationType.Success
+                });
+            }
+            catch { /* A missing notification must not affect the ledger. */ }
+        }
+    }
+
+    private bool ChangingArea => conditions?[ConditionFlag.BetweenAreas] == true || conditions?[ConditionFlag.BetweenAreas51] == true;
+
+    private bool Busy => providerBusy || busy.Count != 0 || ChangingArea || duties?.IsDutyStarted == true
+        || client?.IsPvPExcludingDen == true || conditions != null &&
+        (conditions[ConditionFlag.InCombat] || conditions[ConditionFlag.BoundByDuty] || conditions[ConditionFlag.BoundByDuty56]
+        || conditions[ConditionFlag.BoundByDuty95] || conditions[ConditionFlag.Fishing] || conditions[ConditionFlag.Gathering]
+        || conditions[ConditionFlag.Crafting] || conditions[ConditionFlag.Occupied] || conditions[ConditionFlag.WatchingCutscene]
+        || conditions[ConditionFlag.WatchingCutscene78] || conditions[ConditionFlag.OccupiedInCutSceneEvent]);
+
+    private int ReadWindow()
+    {
+        long now = Environment.TickCount64;
+        if (now < nextWindow) return Window;
+        nextWindow = now + 1000;
+        providerBusy = false;
+        foreach (var source in providerChecks)
+        {
+            try { providerBusy |= source.HasFunction && source.InvokeFunc(); }
+            catch { providerBusy = true; }
+        }
+        if (scheduler == null) return Window;
+        try { Window = scheduler.HasFunction ? scheduler.InvokeFunc() : -1; }
+        catch { Window = -2; }
+        return Window;
+    }
+
+    private void RollDay()
+    {
+        int today = Goal.Day;
+        if (today == day) return;
+        day = today;
+        Publish();
+    }
+
+    private void Update(IFramework _)
+    {
+        if (disposed) return;
+        var now = Environment.TickCount64;
+        if (saveAt > 0 && now >= saveAt) Flush();
+        var id = CurrentId();
+        if (id != character) SelectCharacter(id);
+        if (Book == null) return;
+        RollDay();
+        Drain();
+        if (game == null) return;
+        if (ChangingArea)
+        {
+            scan?.Dispose();
+            scan = null;
+            nextScan = now + 2000;
+            return;
+        }
+        if (index == null && scan == null && now < nextScan) return;
+        try
+        {
+            if (index != null)
+            {
+                Step(ref index, 64);
+                return;
+            }
+            if (scan == null) scan = ReadStats(Book).GetEnumerator();
+            Step(ref scan, 48);
+            if (scan == null)
+            {
+                if (status == GameUnavailable) status = "";
+                nextScan = now + 30000;
+            }
+        }
+        catch
+        {
+            index?.Dispose();
+            scan?.Dispose();
+            index = scan = null;
+            verified.Clear();
+            status = GameUnavailable;
+            nextScan = now + 30000;
+        }
+    }
+
+    private static void Step(ref IEnumerator<int>? task, int count)
+    {
+        while (count-- > 0 && task != null)
+            if (!task.MoveNext())
+            {
+                task.Dispose();
+                task = null;
+            }
+    }
+
+    private IEnumerable<int> ReadStats(Journal journal)
+    {
+        if (game == null) yield break;
+        var groups = journal.Active.Where(g => g.Source.Describe().Kind == Evidence.Game).GroupBy(g => (g.Source, g.Row)).ToArray();
+        foreach (var group in groups)
+        {
+            var (source, row) = group.Key;
+            foreach (var _ in game.Scan(source, row, value =>
+            {
+                foreach (var goal in group)
+                {
+                    if (goal.Archived || value < goal.Current)
+                    {
+                        verified.Remove(goal);
+                        continue;
+                    }
+                    verified.Add(goal);
+                    Observe(goal, value);
+                }
+            })) yield return 1;
+            yield return 1;
+        }
+    }
+
+    private void Refresh()
+    {
+        scan?.Dispose();
+        scan = null;
+        nextScan = 0;
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        if (framework != null) framework.Update -= Update;
+        if (client != null) client.Logout -= LoggedOut;
+        if (duties != null) duties.DutyCompleted -= Cleared;
+        SelectCharacter(0);
+        listener?.Dispose();
+        sender?.Dispose();
+        try { hud?.UnregisterFunc(); } catch { }
+    }
+}
