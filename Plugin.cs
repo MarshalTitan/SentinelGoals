@@ -28,6 +28,7 @@ public sealed class Plugin : IDalamudPlugin
                 settings, Save, feature.Pages, feature.Draw, feature.ExtraDraw, feature.Command,
                 feature.Summary);
             feature.Fonts = host.Fonts;
+            feature.ConnectItems(pi, dataManager, host.Reveal);
         }
         catch { feature.Dispose(); throw; }
     }

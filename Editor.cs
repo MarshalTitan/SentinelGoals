@@ -296,15 +296,21 @@ internal sealed partial class Feature
         plan.Text("Enable pinned goals in HUD under General.", 23, 298, 19, width - 46, Silver);
         plan.Text("Hub and HUD receive counts without custom labels.", 23, 328, 18, width - 46, Muted);
 
-        var privacy = c.At(0, side ? 462 : 842, c.Width, 194);
-        privacy.Card("Duo sharing", ObsidianIcon.Shield);
+        var privacy = c.At(0, side ? 462 : 842, c.Width, 290);
+        privacy.Card("Companion sharing", ObsidianIcon.Shield);
         if (Switch(privacy, 94, "Share totals with Duo", journal.ShareDuo))
         {
             journal.ShareDuo = !journal.ShareDuo;
             Changed();
         }
         privacy.Text("Sends active, complete and pinned counts only. Select friends separately in Duo.", 22, 151, 19, c.Width - 44, Silver);
-        var sources = c.At(0, side ? 674 : 1054, c.Width, 349);
+        if (Switch(privacy, 202, "Share unfinished progress with local Roster", journal.ShareRoster))
+        {
+            journal.ShareRoster = !journal.ShareRoster;
+            Changed();
+        }
+        privacy.Text("Roster can retain progress offline. Personal goal names stay in Goals.", 22, 254, 19, c.Width-44, Silver);
+        var sources = c.At(0, side ? 770 : 1150, c.Width, 349);
         sources.Card("How tracking works", ObsidianIcon.Book);
         void Row(int i, string title, string text, uint color)
         {

@@ -91,6 +91,7 @@ public sealed class Journal
     public List<Goal> Goals { get; set; } = [];
     public bool ShareHud { get; set; }
     public bool ShareDuo { get; set; }
+    public bool ShareRoster { get; set; }
     public bool CustomOrder { get; set; }
     internal string DuoTotals() => ShareDuo
         ? FormattableString.Invariant($"{Goals.Count(g => !g.Archived)}|{Goals.Count(g => !g.Archived && g.Done)}|{Goals.Count(g => !g.Archived && g.Pinned)}")

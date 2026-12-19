@@ -397,5 +397,7 @@ internal sealed partial class Feature : IDisposable
         sender?.Dispose();
         try { hud?.UnregisterFunc(); } catch { }
         try { duo?.UnregisterFunc(); } catch { }
+        try { roster?.UnregisterFunc(); } catch { }
+        try { trackItem?.UnregisterFunc(); } catch { }
     }
 }

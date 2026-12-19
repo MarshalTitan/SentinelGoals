@@ -223,5 +223,27 @@ using (var updated = new Feature(persisted, () => {}, null, null, null, null, nu
     Check(persisted.Page == 5 && persisted.LockOverlay && persisted.OverlayOpacity == .47f && persisted.OverlayMinimized,
         "Page, overlay opacity, lock and minimize state survive configuration reload");
 }
+using (var item = new Feature(new(), () => {}, null, null, null, null, null, null, null, null, null))
+{
+    int opens = 0;
+    Check(!item.PrepareItem("Iron Ore", () => opens++), "Logged out item links rejected");
+    item.SelectCharacter(888);
+    Check(item.RosterSummary()=="" && item.Book!.ShareRoster==false, "Local Roster sharing defaults off");
+    Check(item.PrepareItem("Iron Ore", () => opens++) && opens==1 &&
+        item.DraftName=="Obtain Iron Ore" && item.Book!.Goals.Count==0, "Item shortcut opens an uncommitted manual goal");
+    Check(!item.PrepareItem("Copper Ore", () => opens++) && opens==1 && item.DraftName=="Obtain Iron Ore",
+        "Item shortcut cannot overwrite an in-progress draft");
+    var j = item.Book!;
+    j.ShareRoster=true;
+    j.Goals.Add(new Goal { Name="Private",Source=Counter.Achievement,Row=101,RowName="Do not share",Target=800 });
+    j.Goals.Add(new Goal { Name="Archived",Archived=true,Source=Counter.JobLevel });
+    var closed=new Goal { Name="Done",Source=Counter.Mounts,Target=1 };
+    closed.Observe(1,Goal.Day); j.Goals.Add(closed);
+    var rows=JsonConvert.DeserializeObject<string[]>(item.RosterSummary())!;
+    Check(rows.Length==1 && rows[0].Contains("#101") && !rows[0].Contains("Private") && !rows[0].Contains("Do not share"),
+        "Only open goals and game source labels enter local progress");
+    item.SelectCharacter(777);
+    Check(item.DraftName=="" && item.RosterSummary()=="", "Switching character clears pending draft and Roster access");
+}
 SentinelGoals.SurfaceTests.Run();
 Console.WriteLine($"{passed} Sentinel Goals checks passed");
