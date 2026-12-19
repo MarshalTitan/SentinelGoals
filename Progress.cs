@@ -7,7 +7,10 @@ namespace SentinelGoals;
 public sealed class Settings : SentinelPreferences
 {
     public Dictionary<string, Journal> Characters { get; set; } = [];
+    public bool HasAchievementPage { get; set; }
     public bool Overlay { get; set; }
+    public bool OverlayMinimized { get; set; }
+    public float? OverlayOpacity { get; set; }
     public bool LockOverlay { get; set; }
     public int OverlayRows { get; set; } = 3;
     public float OverlayX { get; set; } = 60;
@@ -63,7 +66,7 @@ internal static class Sources
         Counter.Accessories => new("Fashion accessories", Evidence.Game, "Unlocked fashion accessories in the game catalog."),
         Counter.BlueSpells => new("Blue mage spells", Evidence.Game, "Learned spells in the blue magic log.", Pursuit.BlueMage, "spells"),
         Counter.Achievements => new("Achievements earned", Evidence.Game, "All named achievements completed. Open Achievements in game to load."),
-        Counter.Achievement => new("One achievement", Evidence.Game, "Unlock only, no partial points. Open Achievements in game to load.", Pick: true),
+        Counter.Achievement => new("One achievement", Evidence.Game, "Client progress when available. Open the achievement in game to refresh.", Pick: true),
         Counter.JobLevel => new("Class or job level", Evidence.Game, "Actual level before level sync.", Unit: "levels", Pick: true),
         Counter.SRank => new("S rank hunts", Evidence.Local, "New confirmed credits reported by S Rank Sentinel.", Pursuit.Hunts, "kills"),
         Counter.ARank => new("A rank hunts", Evidence.Local, "New confirmed credits reported by Sentinel Train.", Pursuit.Hunts, "kills"),
@@ -87,8 +90,25 @@ public sealed class Journal
 {
     public List<Goal> Goals { get; set; } = [];
     public bool ShareHud { get; set; }
+    public bool ShareDuo { get; set; }
+    public bool CustomOrder { get; set; }
+    internal string DuoTotals() => ShareDuo
+        ? FormattableString.Invariant($"{Goals.Count(g => !g.Archived)}|{Goals.Count(g => !g.Archived && g.Done)}|{Goals.Count(g => !g.Archived && g.Pinned)}")
+        : "";
+
+    internal bool Move(Goal goal, int offset)
+    {
+        var order = Active.ToList();
+        int from = order.IndexOf(goal), to = from + offset;
+        if (from < 0 || to < 0 || to >= order.Count || goal.Pinned != order[to].Pinned) return false;
+        (order[from], order[to]) = (order[to], order[from]);
+        Goals = [.. order, .. Goals.Where(g => g.Archived)];
+        CustomOrder = true;
+        return true;
+    }
+
     internal IEnumerable<Goal> Active => Goals.Where(g => !g.Archived)
-        .OrderByDescending(g => g.Pinned).ThenByDescending(g => g.Priority).ThenBy(g => g.DueDay == 0 ? int.MaxValue : g.DueDay);
+        .OrderByDescending(g => g.Pinned).ThenByDescending(g => CustomOrder ? 0 : g.Priority).ThenBy(g => CustomOrder || g.DueDay == 0 ? int.MaxValue : g.DueDay);
     internal IEnumerable<Goal> Pinned => Active.Where(g => g.Pinned);
 
     internal string Summary(int day)
@@ -96,7 +116,9 @@ public sealed class Journal
         var lines = Pinned.Take(2).Select(g =>
         {
             var name = g.Source == Counter.Manual ? "Custom goal" : g.Source.Describe().Label;
-            var value = g.HasValue ? $"{g.Current:N0}/{g.Target:N0}" : "Waiting";
+            if (!g.HasValue || g.CountBehindUnlock) return $"{name}  {(g.Done ? "Complete" : "Waiting")}";
+            var value = $"{g.Current:N0}/{g.Target:N0}";
+            if (!g.Measured(day)) return $"{name}  {value}  (saved)";
             return $"{name}  {value}  {Goal.Signed(g.Gain(day, day))} today";
         });
         var result = string.Join("\n", lines);
@@ -125,9 +147,51 @@ public sealed class Goal
     public int High { get; set; }
     public Dictionary<int, int> Daily { get; set; } = [];
 
-    internal bool HasValue => FirstDay > 0;
+    // v1 stored a 0/1 completion flag for a single achievement. Retain it as unlock
+    // evidence only. A numeric reading must establish its own independent baseline.
+    public bool NumericAchievement { get; set; }
+    public bool Unlocked { get; set; }
+    public int CompletionDay { get; set; }
+    public int LastReadDay { get; set; }
+    public HashSet<int> ReadDays { get; set; } = [];
+    internal bool Achievement => Source == Counter.Achievement;
+    internal bool HasValue => FirstDay > 0 && (!Achievement || NumericAchievement);
+    internal bool CountBehindUnlock => Achievement && Unlocked && (!HasValue || Current < Target);
+    internal bool Measured(int day) => HasValue && (!Achievement || day == FirstDay || day == LastReadDay ||
+        ReadDays.Contains(day) || Daily.ContainsKey(day));
+    internal string Figure => CountBehindUnlock ? "Complete" : HasValue ? $"{Current:N0} / {Target:N0}" : "Unavailable";
+    internal string Rate => Done ? "Done" : HasValue ? $"{Math.Min(99.9, (double)Current * 100 / Target):0.#}%" : "—";
+
+    internal bool ConfirmUnlock(int day)
+    {
+        if (!Achievement || Archived || Unlocked || day <= 0) return false;
+        Unlocked = true;
+        if (CompletionDay == 0) CompletionDay = day;
+        return true;
+    }
+
+    internal bool Accepts(ProgressReading reading, int day)
+        => Achievement && !Archived && Row == reading.Id && reading.Valid && day > 0
+        && (!Unlocked || reading.Current == reading.Required)
+        && (!NumericAchievement || (Target == reading.Required && Current <= reading.Current && day >= LastReadDay));
+
+    internal bool BeginReading(ProgressReading reading, int day)
+    {
+        if (!Accepts(reading, day)) return false;
+        if (!NumericAchievement)
+        {
+            NumericAchievement = true;
+            FirstDay = Current = Baseline = High = 0;
+            Target = (int)reading.Required;
+            Daily.Clear();
+        }
+        if (ReadDays.Add(day) && ReadDays.Count > 400) ReadDays.RemoveWhere(d => d <= day - 400);
+        LastReadDay = day;
+        return true;
+    }
+
     internal int Remaining => Math.Max(0, Target - Current);
-    internal bool Done => HasValue && Remaining == 0;
+    internal bool Done => Achievement && Unlocked || HasValue && Remaining == 0;
     internal float Fraction => Math.Min(1, (float)Current / Math.Max(1, Target));
     internal int Percent => (int)Math.Min(100L, Current * 100L / Math.Max(1, Target));
     internal int Lifetime => Current - Baseline;
@@ -138,10 +202,18 @@ public sealed class Goal
     internal void Normalize()
     {
         Daily ??= [];
+        ReadDays ??= [];
         Name = string.IsNullOrWhiteSpace(Name) ? Source.Describe().Label : Name.Trim();
         RowName ??= "";
         Priority = Math.Clamp(Priority, 0, 2);
-        Target = Source == Counter.Achievement ? 1 : Math.Clamp(Target, 1, Max);
+        if (Achievement && !NumericAchievement && FirstDay > 0 && Current >= 1)
+        {
+            Unlocked = true;
+            if (CompletionDay == 0)
+                CompletionDay = Daily.Where(pair => pair.Value > 0).Select(pair => pair.Key).DefaultIfEmpty(FirstDay).Max();
+        }
+        Target = Achievement && !NumericAchievement ? 1 : Math.Clamp(Target, 1, Max);
+        if (CompletionDay < 0 || CompletionDay > DateOnly.MaxValue.DayNumber) CompletionDay = 0;
         Current = Math.Clamp(Current, 0, Max);
         Baseline = Math.Clamp(Baseline, 0, Max);
         High = Math.Clamp(High, Current, Max);
@@ -154,7 +226,9 @@ public sealed class Goal
     // lower unlock counts must never introduce a gain, loss or milestone.
     internal int Observe(int value, int day)
     {
-        if (Archived || day <= 0 || value < 0 || value > Max) return 0;
+        if (Archived || day <= 0 || value < 0 || value > Max || Achievement && !NumericAchievement) return 0;
+        bool alreadyComplete = Achievement && Unlocked;
+        if (Achievement && value == Target) ConfirmUnlock(day);
         if (!HasValue)
         {
             FirstDay = day;
@@ -171,7 +245,7 @@ public sealed class Goal
         var previous = Math.Min(100L, High * 100L / Target);
         Current = value;
         High = Math.Max(High, value);
-        return Notify && Percent / MilestonePercent > previous / MilestonePercent
+        return !alreadyComplete && Notify && Percent / MilestonePercent > previous / MilestonePercent
             ? Percent / MilestonePercent * MilestonePercent : 0;
     }
 

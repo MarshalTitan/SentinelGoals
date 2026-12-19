@@ -1,6 +1,5 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface.Utility;
 using SentinelCore.UI;
 using static SentinelCore.UI.Obsidian;
 
@@ -8,53 +7,67 @@ namespace SentinelGoals;
 
 internal sealed partial class Feature
 {
+    internal ObsidianFonts? Fonts { get; set; }
+
     public void ExtraDraw()
     {
-        if (!settings.Overlay || Book == null) return;
-        if (pins.Length == 0) return;
-        var scale = Math.Clamp(ImGuiHelpers.GlobalScale * settings.Design.TextScale, .5f, 3f);
-        float w = 380, h = 50 + 57 * pins.Length;
+        if (!settings.Overlay || Book == null || pins.Length == 0) return;
+        using var style = ObsidianStyle.Push(settings.Design, Fonts);
+        var scale = Math.Clamp(ObsidianStyle.Scale, .5f, 4f);
         var view = ImGui.GetMainViewport();
-        var size = new Vector2(w, h) * scale;
+        var extent = view.Size;
+        if (extent.X < 1 || extent.Y < 1) extent = ImGui.GetIO().DisplaySize;
+        if (extent.X < 1 || extent.Y < 1) return;
+        bool mini = settings.OverlayMinimized;
+        var size = Vector2.Min(extent, new Vector2(400, SentinelFloating.HeaderHeight + (mini ? 0 : 57 * pins.Length + 6)) * scale);
+        // Positions from the original overlay are physical offsets from the viewport.
         var offset = new Vector2(settings.OverlayX, settings.OverlayY);
         if (!float.IsFinite(offset.X) || !float.IsFinite(offset.Y)) offset = new(60, 120);
-        offset = Vector2.Clamp(offset, Vector2.Zero, Vector2.Max(Vector2.Zero, view.Size - size));
+        offset = Vector2.Clamp(offset, Vector2.Zero, extent - size);
         ImGui.SetNextWindowPos(view.Pos + offset, ImGuiCond.Always);
         ImGui.SetNextWindowSize(size, ImGuiCond.Always);
         var flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBackground
-            | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoNav;
+            | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse;
         if (settings.LockOverlay) flags |= ImGuiWindowFlags.NoInputs;
-        var open = ImGui.Begin("##SentinelGoalsPins", flags);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowMinSize, Vector2.One);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 0f);
         try
         {
-            if (!open) return;
-            var c = new ObsidianCanvas(ImGui.GetWindowPos(), scale, w, h);
-            uint accent = settings.Theme == Theme ? Mint : Blue;
-            c.Fill(0, 0, w, h, Panel, 11, Math.Clamp(settings.Opacity, .25f, 1));
-            c.Edge(1, 1, w - 2, h - 2, Rule, 11);
-            c.Icon(ObsidianIcon.Target, 25, 23, 23, accent);
-            c.Text("Pinned goals", 46, 23, 20, w - 82, Ink, true);
-            c.Line(15, 45, w - 15, 45);
-            for (int i = 0; i < pins.Length; ++i)
+            var open = ImGui.Begin("##SentinelGoalsPins", flags);
+            try
             {
-                var g = pins[i];
-                int y = 65 + i * 57;
-                c.Text(g.Name, 16, y, 18, w - 156);
-                c.Text(g.HasValue ? $"{g.Current:N0} / {g.Target:N0}" : "Waiting", w - 139, y, 17, 122, Silver, align: 1);
-                c.Meter(16, y + 23, w - 32, g.Fraction, accent);
+                if (!open) return;
+                SentinelFloating.Draw("Pinned goals", ObsidianIcon.Target, scale,
+                    new(SentinelWindowOpacity.Normalize(settings.OverlayOpacity ?? settings.Opacity),
+                        value => settings.OverlayOpacity = value, () => Changed(false)), mini,
+                    () => { settings.OverlayMinimized = !mini; Changed(); },
+                    () => { settings.Overlay = false; Changed(); },
+                    DrawPins, settings.Theme == Theme, settings.LockOverlay);
+                var next = Vector2.Clamp(ImGui.GetWindowPos() - view.Pos, Vector2.Zero, extent - size);
+                if (next != offset)
+                {
+                    settings.OverlayX = next.X;
+                    settings.OverlayY = next.Y;
+                    if (saveAt == 0) saveAt = Environment.TickCount64 + 1500;
+                }
             }
-            if (settings.LockOverlay) return;
-            c.Icon(ObsidianIcon.Close, w - 24, 23, 17, Silver);
-            if (c.Hit("hide", w - 46, 1, 44, 43)) { settings.Overlay = false; Changed(); }
-            c.Hit("move", 0, 0, w - 47, 45, "Drag to move");
-            if (ImGui.IsItemActive() && ImGui.IsMouseDragging(ImGuiMouseButton.Left))
-            {
-                var next = offset + ImGui.GetIO().MouseDelta;
-                settings.OverlayX = next.X;
-                settings.OverlayY = next.Y;
-            }
-            if (ImGui.IsItemDeactivated()) Changed();
+            finally { ImGui.End(); }
         }
-        finally { ImGui.End(); }
+        finally { ImGui.PopStyleVar(3); }
+    }
+
+    private void DrawPins(ObsidianCanvas c)
+    {
+        for (int i = 0; i < pins.Length; ++i)
+        {
+            var g = pins[i];
+            int y = 21 + i * 57;
+            c.Text(g.Name, 16, y, 18, c.Width - 170, Ink, true);
+            c.Text(g.Figure, c.Width - 152, y, 17, 136, Silver, align: 1);
+            if (g.HasValue || g.Done) c.Meter(16, y + 23, c.Width - 32, g.Done ? 1 : g.Fraction, Mint);
+        }
+        c.Cursor(0, 0);
+        ImGui.Dummy(new(1, 57 * pins.Length * c.Scale));
     }
 }

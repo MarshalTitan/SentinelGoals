@@ -76,7 +76,122 @@ Check(Planner.Suggest([a, b, high, low], day, false, 53, 15).Title.Contains("PvP
 var collection = new Goal { Source = Counter.Achievement, Target = 88, MilestonePercent = 0 };
 collection.Normalize();
 collection.Observe(0, day);
-Check(collection.Target == 1 && collection.Observe(1, day + 1) == 100, "Single achievement uses binary progress");
+Check(!collection.HasValue && !collection.Done && collection.Figure == "Unavailable" && collection.Rate == "—",
+    "Missing numerical evidence never displays zero");
+Check(collection.ConfirmUnlock(day) && collection.Done && !collection.HasValue && collection.Figure == "Complete",
+    "Completion can be known without a numeric count");
+var warrior = new Goal { Source = Counter.Achievement, Row = 1958, Name = "A local name" };
+void Read(Goal goal, uint count, uint required, int d)
+{
+    if (goal.BeginReading(new(goal.Row, count, required), d)) goal.Observe((int)count, d);
+}
+Read(warrior, 100, 300, day);
+Check(warrior.HasValue && warrior.Baseline == 100 && warrior.Remaining == 200 && warrior.Daily.Count == 0 && warrior.Gains(day) == (0,0,0,0),
+    "Existing progress starts at the game reading with no gain");
+Read(warrior, 112, 300, day);
+Read(warrior, 112, 300, day);
+Read(warrior, 110, 300, day);
+Read(warrior, 117, 700, day);
+Read(warrior, 117, 0, day);
+Read(warrior, 310, 300, day);
+Check(warrior.Current == 112 && warrior.Target == 300 && warrior.Gains(day) == (12,12,12,12),
+    "Repeated, regressing, changed-target and malformed readings do not produce credits");
+var restored = JsonConvert.DeserializeObject<Goal>(JsonConvert.SerializeObject(warrior))!;
+restored.Normalize();
+Read(restored, 112, 300, day+1);
+Read(restored, 130, 300, day+1);
+Check(restored.Gains(day+1) == (18,30,30,30) && restored.Target == 300 && restored.Estimate(day+1) == day+13,
+    "Reload preserves the measured target, baseline, cumulative history and estimate");
+Check(!new Credit(Counter.Duties).Matches(restored) && !new Credit(Counter.SRank).Matches(restored),
+    "Local and integration events cannot credit native achievements twice");
+Check(!restored.Accepts(new(1957, 230, 300), day+1) && !restored.Accepts(new(1958, 230, 300), day),
+    "Wrong-row and out-of-order achievement replies are rejected");
+Read(restored, 300, 300, day + 2);
+Read(restored, 300, 300, day + 3);
+Check(restored.Done && restored.CompletionDay == day + 2 && restored.Gains(day+3).Today == 0 && restored.Remaining == 0,
+    "Completion date survives repeated final replies");
+Read(restored, 300, 300, day + 5);
+Check(restored.Measured(day + 3) && !restored.Measured(day + 4) && restored.Measured(day + 5),
+    "An unobserved day is distinct from a verified unchanged count");
+var legacy = new Goal { Source = Counter.Achievement, Row = 1958, Current = 0, Target = 1, FirstDay = day };
+legacy.Normalize();
+Check(!legacy.HasValue && !legacy.Done, "Legacy locked flag is not a numeric zero baseline");
+Read(legacy, 100, 300, day+1);
+Check(legacy.FirstDay == day+1 && legacy.Current == 100 && legacy.Lifetime == 0, "Upgrade preserves the actual initial reading");
+var earned = new Goal { Source = Counter.Achievement, Row = 1958, FirstDay = day, Current = 1, Daily = new() { [day+1] = 1 } };
+earned.Normalize();
+Read(earned, 300, 300, day+4);
+Check(earned.Done && earned.CompletionDay == day + 1 && earned.Gains(day+4).Lifetime == 0,
+    "Existing unlock date is preserved on conversion to a real count");
+ProgressReading staleSlot = new(1958,100,300);
+Check(!AchievementWatch.IsFresh(staleSlot, staleSlot, 0, false) && AchievementWatch.IsFresh(staleSlot, staleSlot, 1958, true)
+    && !AchievementWatch.IsFresh(default, staleSlot, 1957, true) && !AchievementWatch.IsFresh(default, new(1958,2,0), 1958, true),
+    "Reject previous character slot, unrelated IDs and invalid maxima");
+var battle = new AchievementInfo(1958, "Example", "Complete objectives", 0, "Battle", "Mount", 0, Prize.Mount, 1UL << 21, 300, 20);
+var watch = new AchievementWatch(null!, null!, null!);
+var queue = new Journal();
+for (uint id = 1; id <= 85; ++id)
+{
+    watch.Catalog[id] = battle with { Id = id };
+    queue.Goals.Add(new Goal { Source = Counter.Achievement, Row = id });
+}
+var sent = new HashSet<uint>();
+for (int i = 0; i < 85; i++)
+{
+    long now = 100 + i * 3500;
+    uint request = watch.Next(queue, now);
+    sent.Add(request);
+    watch.Schedule(request, now);
+}
+Check(sent.Count == 85 && !sent.Contains(0) && watch.Next(queue, 300000) == 1, "Each goal gets a turn under a large watchlist");
+watch.Reset();
+watch.Catalog[battle.Id] = battle;
+var saved = new Journal { Goals = [warrior] };
+Check(!watch.Record(saved, new(1958, 100, 300), day + 1) && !watch.Record(saved, new(1958, 200, 700), day + 1)
+    && watch.Record(saved, new(1958, 113, 300), day + 1) && !watch.Record(saved, new(1958, 112, 300), day + 1),
+    "Browser rejects stale and divergent counts after a reload");
+watch.PublishCompletions([1958]);
+Check(!watch.Record(saved, new(1958, 114, 300), day + 1) && watch.Record(saved, new(1958, 300, 300), day + 1),
+    "An unlock and a partial count cannot describe the same achievement");
+watch.Reset();
+Check(watch.Pending == 0 && watch.Completed == null && watch.Readings.Count == 0, "Swapping characters drops private watch data");
+Check(battle.Matches("OBJECTIVES", "Battle", 21, Prize.Mount) && battle.Matches("1958", null, 0, Prize.None)
+    && !battle.Matches("", null, 20, Prize.Mount) && !battle.Matches("", "Crafting", 0, Prize.None)
+    && !battle.Matches("", null, 0, Prize.Title), "Filter by localized description, ID, category, job and reward");
+Check(AchievementInfo.ItemKind(853) == Prize.Minion && AchievementInfo.ItemKind(1322) == Prize.Mount
+    && AchievementInfo.ItemKind(0) == Prize.Item, "Use unlock actions for mount and minion item rewards");
+Check(!Feature.ShowResult(1, null, false, false) && !Feature.ShowResult(2, null, false, false)
+    && Feature.ShowResult(3, false, true, true) && !Feature.ShowResult(3, true, true, true)
+    && Feature.ShowResult(4, null, true, false), "Unknown is separate from incomplete, complete and in-progress filters");
+feature.SelectCharacter(77);
+var board = feature.Book!;
+feature.Track(battle, board);
+feature.Track(battle, board);
+Check(board.Goals.Count == 1 && board.Goals[0].Pinned && board.Goals[0].Row == 1958, "Track an achievement exactly once");
+feature.OnReading(staleSlot);
+feature.OnReading(new(1958,112,300));
+feature.OnReading(new(1958,112,300));
+Check(board.Goals[0].Gains(Goal.Day) == (12,12,12,12), "Duplicate observed updates do not double-count on the dashboard");
+board.Goals[0].Archived = true;
+feature.OnReading(new(1958,120,300));
+Check(board.Goals[0].Current == 112 && !board.Active.Any(), "Remove preserves history and pauses observations");
+feature.Track(battle, board);
+Check(board.Active.Single().Current == 112, "Re-adding restores the same goal and baseline");
+board.Goals.Add(new() { Name = "Private", Priority = 2, Pinned = true });
+Check(board.Move(board.Goals[0],-1) && board.Active.First().Row == 1958 && board.CustomOrder, "Reorder within pins without losing priority");
+Check(board.DuoTotals() == "", "Duo totals default off");
+board.ShareDuo = true;
+feature.OnUnlock(1958);
+Check(feature.DuoSummary() == "2|1|2" && !feature.DuoSummary().Contains("Private"), "Duo gets only opted-in counts");
+Check(board.Goals[0].CountBehindUnlock && board.Goals[0].Figure == "Complete" && !board.Summary(Goal.Day).Contains("112"),
+    "A known unlock does not present a prior partial reading as current");
+board.ShareDuo = false;
+feature.Publish();
+Check(feature.DuoSummary() == "", "Revocation removes the summary immediately");
+board.ShareDuo = true;
+feature.Publish();
+feature.SelectCharacter(78);
+Check(feature.DuoSummary() == "" && feature.Book!.Goals.Count == 0, "No achievement or sharing crossover on character switch");
 var longGoal = new Goal { Target = Goal.Max };
 longGoal.Observe(0, day - 10);
 longGoal.Observe(1, day);
@@ -97,5 +212,16 @@ var archived = names.Goals[0];
 archived.Archived = true;
 Check(!names.Pinned.Contains(archived), "Archived goals remain hidden from both pinned views");
 Check(feature.Command("overlay") && settings.Overlay && !feature.Command("dashboard"), "Overlay command is independent of main window");
+var preferences = new Settings { Page = 5, OverlayOpacity = .47f, OverlayMinimized = true, LockOverlay = true };
+using (var previous = new Feature(preferences, () => {}, null, null, null, null, null, null, null, null, null))
+{
+    Check(preferences.Page == 6 && !previous.Command("achievements") && preferences.Page == 5, "Appearance page migrates and the command selects Achievements");
+}
+var persisted = JsonConvert.DeserializeObject<Settings>(JsonConvert.SerializeObject(preferences))!;
+using (var updated = new Feature(persisted, () => {}, null, null, null, null, null, null, null, null, null))
+{
+    Check(persisted.Page == 5 && persisted.LockOverlay && persisted.OverlayOpacity == .47f && persisted.OverlayMinimized,
+        "Page, overlay opacity, lock and minimize state survive configuration reload");
+}
 SentinelGoals.SurfaceTests.Run();
 Console.WriteLine($"{passed} Sentinel Goals checks passed");

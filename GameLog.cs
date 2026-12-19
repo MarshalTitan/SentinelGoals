@@ -63,10 +63,6 @@ internal sealed class GameLog(IDataManager data, IUnlockState unlocks, IPlayerSt
                 if (data.GetExcelSheet<ClassJob>().GetRowOrDefault(id) is { ExpArrayIndex: >= 0 } job)
                     record(player.GetClassJobLevel(job));
                 yield break;
-            case Counter.Achievement:
-                if (data.GetExcelSheet<Achievement>().GetRowOrDefault(id) is { } a)
-                    record(unlocks.IsAchievementComplete(a) ? 1 : 0);
-                yield break;
             case Counter.Achievements:
                 foreach (var _ in Index(Counter.Achievement)) yield return 1;
                 var sheet = data.GetExcelSheet<Achievement>();

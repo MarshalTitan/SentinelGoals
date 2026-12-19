@@ -22,7 +22,8 @@ internal sealed partial class Feature : IDisposable
     private readonly GameLog? game;
     private readonly SentinelSignals? sender;
     private readonly IDisposable? listener;
-    private readonly ICallGateProvider<string>? hud;
+    private readonly ICallGateProvider<string>? hud, duo;
+    private string duoText = "";
     private readonly ICallGateSubscriber<int>? scheduler;
     private readonly List<ICallGateSubscriber<bool>> providerChecks = [];
     private bool providerBusy;
@@ -45,9 +46,15 @@ internal sealed partial class Feature : IDisposable
 
     public Feature(Settings settings, Action save, IDalamudPluginInterface? pi, IFramework? framework,
         IPlayerState? player, IClientState? client, IUnlockState? unlocks, IDataManager? data,
-        IDutyState? duties, ICondition? conditions, INotificationManager? notices)
+        IDutyState? duties, ICondition? conditions, INotificationManager? notices, ITextureProvider? textures = null, IGameGui? gui = null)
     {
         this.settings = settings;
+        // The companion host automatically places Appearance after the feature pages.
+        if (!settings.HasAchievementPage)
+        {
+            if (settings.Page == 5) settings.Page = 6;
+            settings.HasAchievementPage = true;
+        }
         this.save = save;
         this.framework = framework;
         this.player = player;
@@ -55,6 +62,9 @@ internal sealed partial class Feature : IDisposable
         this.duties = duties;
         this.conditions = conditions;
         this.notices = notices;
+        this.textures = textures;
+        if (data != null && unlocks != null && gui != null)
+            achievements = new(data, unlocks, gui);
         settings.OverlayRows = Math.Clamp(settings.OverlayRows, 1, 6);
         settings.ReserveMinutes = Math.Clamp(settings.ReserveMinutes, 0, 120);
         if (data != null && unlocks != null && player != null)
@@ -77,6 +87,13 @@ internal sealed partial class Feature : IDisposable
                 hud = endpoint;
             }
             catch { hud = null; }
+            try
+            {
+                var endpoint = pi.GetIpcProvider<string>("Sentinel.SentinelGoals.Duo.v1");
+                endpoint.RegisterFunc(DuoSummary);
+                duo = endpoint;
+            }
+            catch { duo = null; }
         }
         if (duties != null) duties.DutyCompleted += Cleared;
         if (client != null) client.Logout += LoggedOut;
@@ -85,6 +102,11 @@ internal sealed partial class Feature : IDisposable
 
     public bool Command(string args)
     {
+        if (args.Trim().Equals("achievements", StringComparison.OrdinalIgnoreCase))
+        {
+            settings.Page = 5;
+            return false; // SentinelHost opens the selected page.
+        }
         if (args.Trim().Equals("overlay", StringComparison.OrdinalIgnoreCase))
         {
             settings.Overlay = !settings.Overlay;
@@ -95,12 +117,16 @@ internal sealed partial class Feature : IDisposable
     }
 
     public string Summary() => Volatile.Read(ref summary);
+    internal string DuoSummary() => disposed || character == 0 || Book is not { ShareDuo: true } ||
+        (framework != null && !framework.IsInFrameworkUpdateThread) || (player != null && CurrentId() != character)
+            ? "" : Volatile.Read(ref duoText);
 
-    private void Publish()
+    internal void Publish()
     {
         pins = Book?.Pinned.Take(settings.OverlayRows).ToArray() ?? [];
         var text = Book?.Summary(day) ?? "Waiting for character";
         Volatile.Write(ref summary, text);
+        Volatile.Write(ref duoText, Book?.DuoTotals() ?? "");
         Volatile.Write(ref hudText, Book is { ShareHud: true } && pins.Length != 0 ? text : "");
     }
 
@@ -142,6 +168,8 @@ internal sealed partial class Feature : IDisposable
         busy.Clear();
         status = "";
         ResetEditor();
+        ResetBrowser();
+        achievements?.Reset();
         day = Goal.Day;
         providerBusy = false;
         Window = -1;
@@ -189,6 +217,7 @@ internal sealed partial class Feature : IDisposable
         Apply(new(Counter.SpecificDuty, args.ContentFinderCondition.RowId));
         if (client?.IsPvPExcludingDen == true) Apply(new(Counter.PvP));
         sender?.Emit(SignalKind.DutyCompleted);
+        achievements?.Refresh(Environment.TickCount64 + 3500);
     }
 
     private void Apply(Credit credit)
@@ -228,7 +257,10 @@ internal sealed partial class Feature : IDisposable
 
     private bool ChangingArea => conditions?[ConditionFlag.BetweenAreas] == true || conditions?[ConditionFlag.BetweenAreas51] == true;
 
-    private bool Busy => providerBusy || busy.Count != 0 || ChangingArea || duties?.IsDutyStarted == true
+    private bool Busy => providerBusy || busy.Count != 0 || RequestsPaused;
+    // Optional workflow checks are only sampled while the dashboard is open.
+    // Their last state cannot decide whether the client can currently serve a reading.
+    internal bool RequestsPaused => ChangingArea || duties?.IsDutyStarted == true
         || client?.IsPvPExcludingDen == true || conditions != null &&
         (conditions[ConditionFlag.InCombat] || conditions[ConditionFlag.BoundByDuty] || conditions[ConditionFlag.BoundByDuty56]
         || conditions[ConditionFlag.BoundByDuty95] || conditions[ConditionFlag.Fishing] || conditions[ConditionFlag.Gathering]
@@ -273,10 +305,16 @@ internal sealed partial class Feature : IDisposable
         if (game == null) return;
         if (ChangingArea)
         {
+            achievements?.Pause(now);
             scan?.Dispose();
             scan = null;
             nextScan = now + 2000;
             return;
+        }
+        if (achievements != null)
+        {
+            try { achievements.Update(now, Book, this); }
+            catch { achievements.Backoff(now); }
         }
         if (index == null && scan == null && now < nextScan) return;
         try
@@ -318,7 +356,7 @@ internal sealed partial class Feature : IDisposable
     private IEnumerable<int> ReadStats(Journal journal)
     {
         if (game == null) yield break;
-        var groups = journal.Active.Where(g => g.Source.Describe().Kind == Evidence.Game).GroupBy(g => (g.Source, g.Row)).ToArray();
+        var groups = journal.Active.Where(g => g.Source.Describe().Kind == Evidence.Game && !g.Achievement).GroupBy(g => (g.Source, g.Row)).ToArray();
         foreach (var group in groups)
         {
             var (source, row) = group.Key;
@@ -341,6 +379,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Refresh()
     {
+        achievements?.Refresh(0);
         scan?.Dispose();
         scan = null;
         nextScan = 0;
@@ -357,5 +396,6 @@ internal sealed partial class Feature : IDisposable
         listener?.Dispose();
         sender?.Dispose();
         try { hud?.UnregisterFunc(); } catch { }
+        try { duo?.UnregisterFunc(); } catch { }
     }
 }

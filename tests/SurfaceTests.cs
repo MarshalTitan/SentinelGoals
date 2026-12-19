@@ -49,6 +49,23 @@ internal static class SurfaceTests
                     }
                     count++;
                 }
+                foreach (bool locked in new[] { false, true })
+                foreach (bool mini in new[] { false, true })
+                {
+                    options.LockOverlay = locked;
+                    options.OverlayMinimized = mini;
+                    options.OverlayOpacity = .42f;
+                    options.Overlay = true;
+                    ImGui.NewFrame();
+                    var stacks = (ctx.StyleVarStack.Size, ctx.ColorStack.Size, ctx.FontStack.Size, ctx.CurrentWindowStack.Size);
+                    feature.ExtraDraw();
+                    if (stacks != (ctx.StyleVarStack.Size, ctx.ColorStack.Size, ctx.FontStack.Size, ctx.CurrentWindowStack.Size))
+                        throw new Exception("Unbalanced overlay stacks");
+                    ImGui.Render();
+                    if (ImGui.GetDrawData().TotalVtxCount < 10 || options.Opacity != 1f || options.OverlayOpacity != .42f)
+                        throw new Exception("Invalid pin window or linked opacity");
+                    count++;
+                }
             }
         }
         finally { ImGui.DestroyContext(ctx); }

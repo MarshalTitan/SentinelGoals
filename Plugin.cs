@@ -17,16 +17,17 @@ public sealed class Plugin : IDalamudPlugin
         IDataManager dataManager,
         IDutyState dutyState,
         ICondition condition,
-        INotificationManager notificationManager)
+        INotificationManager notificationManager, ITextureProvider textures, IGameGui gui)
     {
         var settings = pi.GetPluginConfig() as Settings ?? new Settings();
         void Save() => pi.SavePluginConfig(settings);
-        feature = new Feature(settings, Save, pi, framework, playerState, clientState, unlockState, dataManager, dutyState, condition, notificationManager);
+        feature = new Feature(settings, Save, pi, framework, playerState, clientState, unlockState, dataManager, dutyState, condition, notificationManager, textures, gui);
         try
         {
             host = new SentinelHost(pi, commands, "SentinelGoals", "Sentinel Goals", "/sgoals",
                 settings, Save, feature.Pages, feature.Draw, feature.ExtraDraw, feature.Command,
                 feature.Summary);
+            feature.Fonts = host.Fonts;
         }
         catch { feature.Dispose(); throw; }
     }

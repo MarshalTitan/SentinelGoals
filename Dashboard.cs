@@ -12,7 +12,8 @@ internal sealed partial class Feature
         new(1, "New goal", ObsidianIcon.Plus),
         new(2, "History", ObsidianIcon.History),
         new(3, "Archive", ObsidianIcon.Book),
-        new(4, "Tracking", ObsidianIcon.Tune, true)
+        new(4, "Tracking", ObsidianIcon.Tune, true),
+        new(5, "Achievements", ObsidianIcon.Star)
     ];
 
     private Goal? selected;
@@ -34,6 +35,7 @@ internal sealed partial class Feature
             case 2: Overview(c, Book, true); break;
             case 3: Archive(c, Book); break;
             case 4: Options(c, Book); break;
+            case 5: Browser(c, Book); break;
             default:
                 if (editing != null) Editor(c, editing);
                 else Overview(c, Book, false);
@@ -48,6 +50,8 @@ internal sealed partial class Feature
         card.Text(text, 23, 98, 23, card.Width - 46, Silver);
         if (Book != null && card.Button("addFirst", "New goal", 22, 124, 172, 41, ObsidianIcon.Plus, Mint))
             NewGoal();
+        if (Book != null && card.Button("watch", "Achievements", 205, 124, 189, 41, ObsidianIcon.Star))
+            settings.Page = 5;
         c.At(0, 0, c.Width, 272).Finish();
     }
 
@@ -57,11 +61,13 @@ internal sealed partial class Feature
         c.Text(history ? "Progress history" : "My goals", 6, 40, 35, c.Width - 205, bold: true);
         if (goals.Length == 0)
         {
-            Empty(c, "Track your first goal", "Choose a game log, count new completions or start your own counter.");
+            if (history) c.At(0, 0, c.Width, ActivityHistory(c, journal, null, 85)).Finish();
+            else Empty(c, "Track your first goal", "Choose a game log, count new completions or start your own counter.");
             return;
         }
         if (selected == null || !goals.Contains(selected)) selected = goals[0];
         if (c.Button("new", "New goal", c.Width - 180, 16, 178, 48, ObsidianIcon.Plus, Mint)) NewGoal();
+        if (c.Width > 710 && c.Button("browser", "Achievements", c.Width - 399, 16, 205, 48, ObsidianIcon.Star)) settings.Page = 5;
         float y = 82;
         if (!history)
         {
@@ -80,6 +86,7 @@ internal sealed partial class Feature
             if (c.Width > 650) strip.Pill(plan.Context, c.Width - 192, 20, 170, 38, accent);
             y += 132;
         }
+        if (selected.Achievement) y = AchievementSummary(c, selected, y);
         bool side = c.Width >= 950;
         float left = side ? MathF.Round((c.Width - 19) * .557f) : c.Width;
         float right = side ? c.Width - left - 19 : c.Width;
@@ -90,11 +97,12 @@ internal sealed partial class Feature
         var list = c.At(0, y, left, listHeight);
         list.Card("Tracked goals", ObsidianIcon.Target, reserve: 150);
         list.Text($"{goals.Count(g => g.Done)} of {goals.Length} done", 20, 31, 19, left - 43, Silver, align: 1);
-        for (int i = start; i < Math.Min(start + rows, goals.Length); ++i)
+        int first = start;
+        for (int i = first; i < Math.Min(first + rows, goals.Length); ++i)
         {
             var goal = goals[i];
-            var row = list.At(11, 67 + (i - start) * 91, left - 22, 90);
-            if (i != start && goals[i - 1] != selected && goal != selected) row.Line(12, 0, row.Width - 12, 0, Rule, alpha: .6f);
+            var row = list.At(11, 67 + (i - first) * 91, left - 22, 90);
+            if (i != first && goals[i - 1] != selected && goal != selected) row.Line(12, 0, row.Width - 12, 0, Rule, alpha: .6f);
             GoalRow(row, goal, i);
         }
         if (paged) Pager(list, goals.Length, ref start, rows);
@@ -106,12 +114,14 @@ internal sealed partial class Feature
         var chart = c.At(x, top + 329, right, history ? 408 : 294);
         Chart(chart, selected);
         float bottom = Math.Max(y + listHeight, top + 329 + chart.Height);
+        if (selected == null) return;
+        bottom = GoalControls(c, journal, selected, goals, bottom + 17);
         if (history)
         {
             var source = selected.Source.Describe();
             c.Text(source.Detail, 8, bottom + 28, 20, c.Width - 16, Silver);
             c.Text("UTC days  ·  Week starts Monday  ·  Estimate uses up to 28 days of net gains", 8, bottom + 60, 19, c.Width - 16, Muted);
-            bottom += 86;
+            bottom = ActivityHistory(c, journal, selected, bottom + 86);
         }
         if (status.Length > 0)
         {
@@ -121,11 +131,11 @@ internal sealed partial class Feature
         c.At(0, 0, c.Width, bottom + 6).Finish();
     }
 
-    private static void Pager(ObsidianCanvas c, int count, ref int first, int rows)
+    private static void Pager(ObsidianCanvas c, int count, ref int first, int rows, string id = "")
     {
         float y = c.Height - 54;
-        if (first > 0 && c.Button("prev", "Previous", 20, y, 118, 39)) first -= rows;
-        if (first + rows < count && c.Button("next", "Next", c.Width - 138, y, 118, 39)) first += rows;
+        if (first > 0 && c.Button(id + "prev", "Previous", 20, y, 118, 39)) first -= rows;
+        if (first + rows < count && c.Button(id + "next", "Next", c.Width - 138, y, 118, 39)) first += rows;
         c.Text($"{first + 1} – {Math.Min(first + rows, count)}", 141, y + 20, 20, c.Width - 282, Silver, align: .5f);
     }
 
@@ -144,18 +154,21 @@ internal sealed partial class Feature
         if (c.Hit($"pin{id}", 7, 6, 49, 50, goal.Pinned ? "Unpin" : "Pin to the top"))
         {
             goal.Pinned = !goal.Pinned;
+            if (goal == selected && Book != null) SetPage(Book, goal);
             Changed();
         }
         var source = goal.Source.Describe();
         uint color = source.Kind == Evidence.Manual ? Gold : source.Kind == Evidence.Local ? Silver : Mint;
         var desc = Stale(goal) ? "Saved" : source.Kind.Label();
-        var figure = goal.HasValue ? $"{goal.Current:N0} / {goal.Target:N0}" : "Waiting";
-        c.Text(goal.Name, 59, 29, 23, w - 245, bold: true);
+        var figure = goal.Figure;
+        if (goal.Achievement) DrawGameIcon(c, achievements?.Catalog.GetValueOrDefault(goal.Row)?.Icon ?? 0, 58, 29, 37, ObsidianIcon.Star);
+        c.Text(goal.Name, goal.Achievement ? 104 : 59, 29, 23, w - (goal.Achievement ? 293 : 245), bold: true);
         c.Text(figure, w - 184, 29, 20, 168, Ink, align: 1);
         c.Text(desc, 20, 63, 17, 78, color);
-        c.Meter(104, 63, Math.Max(4, w - 195), goal.Fraction, Mint);
-        c.Text(goal.HasValue ? $"{goal.Percent}%" : "—", w - 82, 63, 20, 65, Mint, true, 1);
-        if (c.Hit($"row{id}", 56, 0, w - 56, 89, source.Detail)) selected = goal;
+        if (goal.HasValue || goal.Done) c.Meter(104, 63, Math.Max(4, w - 195), goal.Done ? 1 : goal.Fraction, Mint);
+        else c.Text("Waiting for measurement", 104, 63, 17, w - 195, Muted);
+        c.Text(goal.Rate, w - 82, 63, 20, 65, Mint, true, 1);
+        if (c.Hit($"row{id}", 56, 0, w - 56, 89, source.Detail)) { selected = goal; historyStart = 0; }
     }
 
     private void Details(ObsidianCanvas c, Goal g)
@@ -169,7 +182,7 @@ internal sealed partial class Feature
             LoadEditor(g);
         }
         string left = source.Unit == "left" ? $"{g.Remaining:N0} left" : $"{g.Remaining:N0} {source.Unit} left";
-        string state = !g.HasValue ? "Waiting for data" : g.Done ? "Complete" : left;
+        string state = g.Done ? "Complete" : !g.HasValue ? "Waiting for data" : left;
         c.Text(state, 22, 94, 26, w - 164, g.Done ? Mint : Ink, true);
         c.Pill(Priorities[g.Priority], w - 131, 77, 110, 34, g.Priority == 2 ? Gold : Silver);
         var estimate = g.Estimate(day);
@@ -179,11 +192,18 @@ internal sealed partial class Feature
         c.Text(g.DueDay > 0 ? "Due " + g.Due : g.Due, w / 2, 136, 19, w / 2 - 22, g.DueDay > 0 && day > g.DueDay && !g.Done ? Gold : Silver, align: 1);
         c.Line(22, 162, w - 22, 162, Rule, alpha: .7f);
         var gains = g.Gains(day);
+        var date = DateOnly.FromDayNumber(day);
         void Stat(int i, string title, int amount)
         {
+            int since = i switch
+            {
+                0 => day, 1 => day - ((int)date.DayOfWeek + 6) % 7, 2 => day - date.Day + 1,
+                _ => g.FirstDay
+            };
+            bool available = g.HasValue && (!g.Achievement || g.LastReadDay >= since);
             float step = (w - 20) / 4;
             c.Text(title, 10 + step * i, 190, 17, step, Muted, align: .5f);
-            c.Text(Goal.Signed(amount), 10 + step * i, 220, 24, step, amount > 0 ? Mint : amount == 0 ? Silver : Gold, true, .5f);
+            c.Text(available ? Goal.Signed(amount) : "—", 10 + step * i, 220, 24, step, amount > 0 ? Mint : amount == 0 ? Silver : Gold, true, .5f);
         }
         Stat(0, "Today", gains.Today);
         Stat(1, "Week", gains.Week);
@@ -191,14 +211,14 @@ internal sealed partial class Feature
         Stat(3, "Lifetime", gains.Lifetime);
         if (g.Source == Counter.Manual)
         {
-            if (c.Button("minus", "−1", 20, 251, 76, 41)) Observe(g, g.Current - 1);
+            if (c.Button("minus", "-1", 20, 251, 76, 41)) Observe(g, g.Current - 1);
             if (c.Button("plus", "+1", 106, 251, 76, 41, color: Mint)) Observe(g, g.Current + 1);
         }
         else c.Text(source.Label, 22, 272, 19, w - 215, Muted);
-        if (c.Button("archive", "Archive", w - 167, 251, 146, 41, ObsidianIcon.Book))
+        if (c.Button("archive", g.Achievement ? "Remove" : "Archive", w - 167, 251, 146, 41, ObsidianIcon.Book, hint: "Remove from active goals and keep history in Archive"))
         {
             g.Archived = true;
-            selected = null;
+            results = null;
             Changed();
         }
     }
@@ -206,9 +226,19 @@ internal sealed partial class Feature
     private void Chart(ObsidianCanvas c, Goal g)
     {
         c.Card("Daily gains", ObsidianIcon.Pulse, reserve: 127);
+        int n = monthly ? 28 : 7;
+        if (!g.HasValue)
+        {
+            c.Text("No numerical readings yet.", 20, 106, 22, c.Width - 40, Silver);
+            return;
+        }
         if (c.Button("range", monthly ? "28 days" : "7 days", c.Width - 144, 12, 123, 37, ObsidianIcon.Calendar,
             hint: "Switch between 7 and 28 days")) monthly = !monthly;
-        int n = monthly ? 28 : 7;
+        if (g.Achievement && g.LastReadDay < day - n + 1)
+        {
+            c.Text("No readings in this range.", 20, 106, 22, c.Width - 40, Silver);
+            return;
+        }
         var bars = new ObsidianBar[n];
         for (int i = 0; i < n; ++i)
         {
@@ -216,7 +246,8 @@ internal sealed partial class Feature
             var date = DateOnly.FromDayNumber(stamp);
             int gain = g.Daily.GetValueOrDefault(stamp);
             var label = monthly ? (i % 4 == 0 ? date.Day.ToString() : "") : date.ToString("ddd")[..1];
-            bars[i] = new(label, Math.Abs(gain), Math.Max(0, gain), $"{date:MMM d}   {Goal.Signed(gain)}");
+            var detail = stamp < g.FirstDay ? "Before tracking" : !g.Measured(stamp) ? "No reading" : Goal.Signed(gain);
+            bars[i] = new(label, Math.Abs(gain), Math.Max(0, gain), $"{date:MMM d}   {detail}");
         }
         int total = g.Gain(day - n + 1, day);
         var subtitle = bars.Any(b => b.Total != b.Tagged) ? "   ·   Blue shows corrections" : "   ·   Net gain";
@@ -241,11 +272,13 @@ internal sealed partial class Feature
             var g = goals[i];
             var y = 98 + 70 * (i - archiveStart);
             box.Text(g.Name, 23, y - 12, 22, c.Width - 196, bold: true);
-            box.Text($"{g.Source.Describe().Kind.Label()}   ·   {g.Current:N0} / {g.Target:N0}", 23, y + 15, 18, c.Width - 196, Muted);
+            box.Text($"{g.Source.Describe().Kind.Label()}   ·   {g.Figure}", 23, y + 15, 18, c.Width - 196, Muted);
             if (box.Button($"restore{i}", "Restore", c.Width - 156, y - 21, 132, 42, color: Mint))
             {
                 g.Archived = false;
+                results = null;
                 selected = g;
+                SetPage(journal, g);
                 settings.Page = 0;
                 Refresh();
                 Changed();

@@ -206,16 +206,26 @@ internal sealed partial class Feature
         if (string.IsNullOrWhiteSpace(label)) { issue = "Enter a name."; return; }
         if (amount is < 0 or > Goal.Max || target is < 1 or > Goal.Max) { issue = "Use a positive target and a nonnegative starting value up to 999,999,999."; return; }
         if (!TryDay(due, out var deadline)) { issue = "Use YYYY-MM-DD or leave the date blank."; return; }
+        if (kind == Counter.Achievement && current == null && Book.Goals.Any(existing => existing.Achievement && existing.Row == entry.Id))
+        {
+            issue = "Already tracked. Open Achievements to view or restore this goal.";
+            return;
+        }
         var g = current ?? new Goal { Source = kind, Row = entry.Id, RowName = entry.Label ?? "" };
         g.Name = label.Trim();
         g.Priority = importance;
         g.DueDay = deadline;
-        g.Target = kind == Counter.Achievement ? 1 : target;
+        if (kind != Counter.Achievement) g.Target = target;
         g.Activity = (Pursuit)activity;
         g.Pinned = pin;
         g.Notify = notify;
         g.MilestonePercent = Steps[interval];
-        if (current == null) Book.Goals.Add(g);
+        if (current == null)
+        {
+            Book.Goals.Add(g);
+            if (g.Achievement) achievements?.Inspect(g.Row);
+            results = null;
+        }
         if (kind == Counter.Manual) Observe(g, amount);
         else if (current == null && kind.Describe().Kind == Evidence.Local) g.Observe(0, day);
         selected = g;
@@ -286,7 +296,15 @@ internal sealed partial class Feature
         plan.Text("Enable pinned goals in HUD under General.", 23, 298, 19, width - 46, Silver);
         plan.Text("Hub and HUD receive counts without custom labels.", 23, 328, 18, width - 46, Muted);
 
-        var sources = c.At(0, side ? 462 : 842, c.Width, 349);
+        var privacy = c.At(0, side ? 462 : 842, c.Width, 194);
+        privacy.Card("Duo sharing", ObsidianIcon.Shield);
+        if (Switch(privacy, 94, "Share totals with Duo", journal.ShareDuo))
+        {
+            journal.ShareDuo = !journal.ShareDuo;
+            Changed();
+        }
+        privacy.Text("Sends active, complete and pinned counts only. Select friends separately in Duo.", 22, 151, 19, c.Width - 44, Silver);
+        var sources = c.At(0, side ? 674 : 1054, c.Width, 349);
         sources.Card("How tracking works", ObsidianIcon.Book);
         void Row(int i, string title, string text, uint color)
         {
@@ -297,7 +315,7 @@ internal sealed partial class Feature
         }
         Row(0, "Game", "Unlocks and levels. Open Achievements to load the list.", Mint);
         Row(1, "Local", "New events observed while tracking, starting at zero.", Silver);
-        Row(2, "Manual", "Use +1, −1 or Edit to adjust the counter.", Gold);
+        Row(2, "Manual", "Use +1, -1 or Edit to adjust the counter.", Gold);
         Row(3, "Saved", "Last reading retained until game data is available.", Muted);
         Row(4, "Timing", "UTC days. Estimated activity durations exclude queues.", Silver);
         if (status.Length > 0) sources.Text(status, 6, 379, 20, c.Width - 12, Gold);
