@@ -15,6 +15,7 @@ internal sealed partial class Feature
     private static readonly string[] States = ["All achievements", "Incomplete", "Completed", "In progress", "Tracked goals"];
     private static readonly string[] Prizes = ["All rewards", "Mounts", "Minions", "Titles", "Other items"];
     private static readonly Prize[] PrizeTypes = [Prize.None, Prize.Mount, Prize.Minion, Prize.Title, Prize.Item];
+    private readonly AzureAchievements azure = new();
     private string filter = "";
     private string[] categories = [], jobNames = [];
     private int[] jobIds = [];
@@ -24,6 +25,7 @@ internal sealed partial class Feature
 
     private void ResetBrowser()
     {
+        azure.Reset();
         filter = "";
         group = jobIndex = reward = state = offset = historyStart = completionStart = 0;
         expanded = 0;
@@ -115,7 +117,8 @@ internal sealed partial class Feature
         var watch = achievements;
         watch?.Visit();
         c.Text("Achievements", 5, 38, 35, w - 190, bold: true);
-        if (c.Button("reload", "Refresh", w - 166, 16, 165, 45, ObsidianIcon.Pulse))
+        bool refresh = c.Button("reload", "Refresh", w - 166, 16, 165, 45, ObsidianIcon.Pulse);
+        if (refresh)
         {
             watch?.Refresh(0);
             results = null;
@@ -130,8 +133,8 @@ internal sealed partial class Feature
         if (categories.Length == 0)
         {
             categories = ["All categories", .. watch.Catalog.Values.Select(x => x.Category).Distinct().Order()];
-            jobIds = [0, .. watch.Jobs.Keys];
-            jobNames = ["All jobs", .. watch.Jobs.Values];
+            jobIds = [0, AzureAchievements.JobFilter, .. watch.Jobs.Keys];
+            jobNames = ["All jobs", "Blue Mage · Azure", .. watch.Jobs.Values];
         }
         bool compact = w < 850;
         float half = (w - 18) / 2;
@@ -144,6 +147,15 @@ internal sealed partial class Feature
         edited |= Choose(c, 4 + stride, 128, field, "category", ref group, categories);
         edited |= Choose(c, compact ? 4 : 4 + 2 * stride, compact ? 180 : 128, field, "job", ref jobIndex, jobNames);
         edited |= Choose(c, compact ? 4 + stride : 4 + 3 * stride, compact ? 180 : 128, field, "reward", ref reward, Prizes);
+        int job = jobIds[jobIndex];
+        bool blue = job == AzureAchievements.JobFilter;
+        if (blue)
+        {
+            ulong id = !ChangingArea && CurrentId() == character ? character : 0;
+            edited |= azure.Refresh(id, DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                () => azureProgress?.HasFunction == true ? azureProgress.InvokeFunc() : null, refresh);
+        }
+        else azure.Reset();
         if (edited) { results = null; offset = 0; expanded = 0; }
         if (revision != watch.Revision || results == null)
         {
@@ -152,7 +164,8 @@ internal sealed partial class Feature
             var search = filter.Trim();
             results = watch.Catalog.Values.Where(info =>
             {
-                if (!info.Matches(search, group == 0 ? null : categories[group], jobIds[jobIndex], PrizeTypes[reward])) return false;
+                if (blue && !azure.Contains(info.Id)) return false;
+                if (!info.Matches(search, group == 0 ? null : categories[group], blue ? 0 : job, PrizeTypes[reward])) return false;
                 var goal = tracked.GetValueOrDefault(info.Id);
                 bool progressing = watch.Readings.TryGetValue(info.Id, out var r) ? r.Current > 0 && r.Current < r.Required :
                     goal is { HasValue: true, Current: > 0, Done: false };
@@ -220,7 +233,8 @@ internal sealed partial class Feature
         }
         if (entries.Length == 0)
         {
-            c.Text("No matching achievements", 6, y + 30, 21, w - 12, Muted);
+            c.Text(blue && !azure.Available ? "Waiting for Sentinel Azure. Load it or select All jobs." :
+                "No matching achievements", 6, y + 30, 21, w - 12, Muted);
             y += 70;
         }
         if (entries.Length > rows)

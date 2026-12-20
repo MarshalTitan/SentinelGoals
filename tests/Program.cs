@@ -10,6 +10,8 @@ void Check(bool value, string label)
     passed++;
 }
 
+AzureTests.Run(Check);
+
 var day = new DateOnly(2026, 2, 2).DayNumber; // Monday
 var fish = new Goal { Source = Counter.BigFish, Name = "Fish", Target = 40, Activity = Pursuit.Fishing };
 Check(fish.Observe(8, day - 4) == 0 && fish.Lifetime == 0 && fish.HasValue, "Game baseline gives no gains or milestone");

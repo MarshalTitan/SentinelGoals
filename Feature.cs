@@ -25,6 +25,7 @@ internal sealed partial class Feature : IDisposable
     private readonly ICallGateProvider<string>? hud, duo;
     private string duoText = "";
     private readonly ICallGateSubscriber<int>? scheduler;
+    private readonly ICallGateSubscriber<string>? azureProgress;
     private readonly List<ICallGateSubscriber<bool>> providerChecks = [];
     private bool providerBusy;
     private readonly Queue<SentinelSignal> pending = new();
@@ -78,6 +79,8 @@ internal sealed partial class Feature : IDisposable
                 try { providerChecks.Add(pi.GetIpcSubscriber<bool>(endpoint)); }
                 catch { /* These plugins are optional. */ }
             }
+            try { azureProgress = pi.GetIpcSubscriber<string>(AzureAchievements.Channel); }
+            catch { azureProgress = null; }
             try { scheduler = pi.GetIpcSubscriber<int>("Sentinel.SentinelScheduler.Window.v1"); }
             catch { scheduler = null; }
             try

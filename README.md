@@ -18,6 +18,12 @@ Track long-term FFXIV progress per character. The dashboard shows what remains, 
 3. **History** shows observed changes and running totals by UTC date. Days without a counter reading are marked **No reading**. The completion list includes archived tracked achievements. Dates reflect when an unlock was first confirmed locally. Previously earned achievements can predate that observation. Changes between sessions are attributed to the day the game next reports them.
 4. Use **Read** to prioritize one achievement. Native requests pause while busy or while the game’s Achievements window is visible. To refresh an unavailable reading, select it in the game’s Achievements window, then close that window and use **Read** while idle. **Refresh** schedules a new scan. The plugin cannot request every numerical value at once.
 
+### Optional Blue Mage filter
+
+In **Achievements**, open **All jobs** and select **Blue Mage · Azure**. This view includes Masked Carnivale feats and other Blue Mage achievements that may lack a job flag in the game catalog. Combine it with **Incomplete**, a category or a reward filter, then use **Add to Goals** to pin an entry. Choose **All jobs** to return to the full catalog.
+
+While the filter is visible, Goals reads achievement IDs from the local `Sentinel.SentinelAzure.Progress.v1` channel. It accepts only the signed-in character's snapshot, up to ten seconds old. A missing, stale or mismatched response clears the filtered results. Goals gets names, requirements, counters and completion status from the game. Goals keeps tracking pinned entries if Azure is disabled.
+
 ### What the client can verify
 
 - The game supplies completion flags separately from numerical counters. Only a loaded list can confirm an incomplete entry. Loading the list can take several seconds. Opening the game’s Achievements window may be necessary.
@@ -66,3 +72,5 @@ Run `dotnet build -c Release` and `dotnet run --project tests -c Release` with .
 For live validation, compare the fishing and unlock totals against your character log, verify a single personal hunt credit and a duty clear, and check a manual correction at a milestone. Confirm that Scheduler reservations suppress suggestions, sharing can be disabled and switching characters clears all displayed progress. Check the overlay's saved position at several UI scales and ensure HUD clicks pass through when locked.
 
 For an achievement check, compare a partly completed native counter with the first reading in Goals. Confirm no initial gain. Complete a qualifying duty and verify the change once after leaving the duty and settling loot. Reopen the plugin and check the same total, history, order and archived goals. Try an achievement without a numerical counter, inspect before and after a character switch, and verify Duo totals remain disabled for the second character.
+
+For the optional Azure check, filter by **Blue Mage · Azure**, add one entry and verify its game reading. Disable Azure while the filter is open. The list should clear and the pinned goal should remain. Re-enable Azure and switch characters. Confirm the browser resets and only the new character's goals appear.
