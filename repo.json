@@ -3,7 +3,7 @@
     "Author": "MTitan",
     "Name": "Sentinel Goals",
     "InternalName": "SentinelGoals",
-    "AssemblyVersion": "0.2.0.2",
+    "AssemblyVersion": "0.2.0.3",
     "Description": "Track personal progression, milestones and upcoming opportunities. Use /sgoals to open Sentinel Goals. Works independently of Sentinel Hub.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelGoals",
@@ -20,12 +20,12 @@
     "IconUrl": "https://raw.githubusercontent.com/MarshalTitan/SentinelGoals/main/assets/icon.png",
     "Punchline": "Track personal progression, milestones and upcoming opportunities.",
     "AcceptsFeedback": true,
-    "TestingAssemblyVersion": "0.2.0.2",
+    "TestingAssemblyVersion": "0.2.0.3",
     "TestingDalamudApiLevel": 15,
     "SupportsProfiles": true,
-    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelGoals/releases/download/v0.2.0.2/SentinelGoals.zip",
-    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelGoals/releases/download/v0.2.0.2/SentinelGoals.zip",
-    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelGoals/releases/download/v0.2.0.2/SentinelGoals.zip",
-    "LastUpdate": 1797789606
+    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelGoals/releases/download/v0.2.0.3/SentinelGoals.zip",
+    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelGoals/releases/download/v0.2.0.3/SentinelGoals.zip",
+    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelGoals/releases/download/v0.2.0.3/SentinelGoals.zip",
+    "LastUpdate": 1797877198
   }
 ]
