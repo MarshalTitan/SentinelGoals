@@ -43,7 +43,7 @@ internal sealed partial class Feature
                         value => settings.OverlayOpacity = value, () => Changed(false)), mini,
                     () => { settings.OverlayMinimized = !mini; Changed(); },
                     () => { settings.Overlay = false; Changed(); },
-                    DrawPins, settings.Theme == Theme, settings.LockOverlay);
+                    DrawPins, SentinelCore.UI.Appearance.Resolve(settings.Theme) == Theme, settings.LockOverlay);
                 var next = Vector2.Clamp(ImGui.GetWindowPos() - view.Pos, Vector2.Zero, extent - size);
                 if (next != offset)
                 {

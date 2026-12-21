@@ -76,8 +76,8 @@ internal sealed partial class Feature
             var strip = c.At(0, y, c.Width, 114);
             uint accent = plan.Held ? Gold : Mint;
             strip.Fill(0, 0, strip.Width, 114, Panel, 13, passive: true);
-            strip.Fade(plan.Held ? 0x564727u : settings.Theme == Theme ? 0x135342u : 0x15345au, strip.Width * .87f, 114, .80f, false);
-            strip.Edge(0, 0, strip.Width, 114, plan.Held ? 0x61513eu : settings.Theme == Theme ? 0x397763u : 0x315783u, 13);
+            strip.Fade(plan.Held ? 0x564727u : SentinelCore.UI.Appearance.Resolve(settings.Theme) == Theme ? 0x135342u : 0x15345au, strip.Width * .87f, 114, .80f, false);
+            strip.Edge(0, 0, strip.Width, 114, plan.Held ? 0x61513eu : SentinelCore.UI.Appearance.Resolve(settings.Theme) == Theme ? 0x397763u : 0x315783u, 13);
             strip.Circle(53, 57, 32, accent, 1.5f);
             strip.Icon(plan.Held ? ObsidianIcon.Clock : ObsidianIcon.Rocket, 53, 57, 33, accent);
             float reserve = c.Width > 650 ? 210 : 22;
@@ -147,7 +147,7 @@ internal sealed partial class Feature
         var w = c.Width;
         if (goal == selected)
         {
-            c.Fill(0, 1, w, 88, settings.Theme == Theme ? 0x143a30u : 0x14305au, 10, .92f);
+            c.Fill(0, 1, w, 88, SentinelCore.UI.Appearance.Resolve(settings.Theme) == Theme ? 0x143a30u : 0x14305au, 10, .92f);
             c.Fill(0, 7, 4, 76, Mint, 2);
         }
         c.Icon(ObsidianIcon.Star, 32, 30, 25, goal.Pinned ? Gold : Muted);
