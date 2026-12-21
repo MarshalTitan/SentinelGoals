@@ -28,6 +28,8 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     internal int Retained { get; private set; }
     private int listAttempts;
     private long requestedAt;
+    private DateTimeOffset? lastSaved;
+    internal void Recheck() => nextScan = 0;
     internal readonly Dictionary<uint, (DateTimeOffset At, string Reason)> Checks = [];
     private readonly Dictionary<uint, int> misses = [];
     private readonly Dictionary<uint, long> retry = [];
@@ -69,11 +71,11 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     private IEnumerator<int>? builder, scan;
     private long allowAfter;
     private const string NeedList = "Open Achievements in game to load your completion list.";
-    private const string NeedCount = "No number returned. Select this achievement in game, then try Refresh.";
+    private const string NeedCount = "No number returned. Select this achievement in game, then try Read.";
 
     internal void Remember(uint id)
     {
-        if (Completed?.Add(id) == true) ++Revision;
+        if (Completed == null || Completed.Add(id)) ++Revision;
     }
 
     public void Visit() => browsingUntil = Environment.TickCount64 + 1500;
@@ -87,6 +89,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         due.Clear();
         last = default;
         warm = Syncing = false;
+        lastSaved = null;
         listAttempts = Scanned = Retained = 0;
         Checks.Clear();
         retry.Clear();
@@ -127,7 +130,11 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     {
         allowAfter = now + 2000;
         warm = false;
-        if (Pending != 0) due.Remove(Pending);
+        if (Pending != 0)
+        {
+            due.Remove(Pending);
+            if (inspect == 0) inspect = Pending;
+        }
         Pending = 0;
         scan?.Dispose();
         scan = null;
@@ -181,8 +188,9 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         foreach (var id in journal.Earned)
             if (Catalog.ContainsKey(id)) set.Add(id);
         Retained = set.Count - initial;
-        bool changed = Syncing || journal.LastAchievementSync == null ||
-            now - journal.LastAchievementSync >= TimeSpan.FromMinutes(5) || !journal.Earned.IsSupersetOf(set);
+        bool changed = Syncing || lastSaved == null ||
+            now - lastSaved >= TimeSpan.FromMinutes(5) || !journal.Earned.IsSupersetOf(set);
+        if (changed) lastSaved = now;
         journal.Earned.UnionWith(set);
         journal.LastAchievementSync = now;
         if (Syncing || Message == NeedList)
@@ -208,7 +216,8 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     internal bool Record(Journal journal, ProgressReading sample, int day)
     {
         if (!sample.Valid || !Catalog.ContainsKey(sample.Id)) return false;
-        if (Completed?.Contains(sample.Id) == true && sample.Current < sample.Required) return false;
+        if ((journal.Earned.Contains(sample.Id) || Completed?.Contains(sample.Id) == true) &&
+            sample.Current < sample.Required) return false;
         if (Readings.TryGetValue(sample.Id, out var prior) &&
             (sample.Required != prior.Required || sample.Current < prior.Current)) return false;
         foreach (var goal in journal.Goals)
@@ -229,7 +238,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         long oldest = long.MaxValue;
         foreach (var g in journal.Goals)
         {
-            if (g.Archived || !g.Achievement || g.Done && !g.CountBehindUnlock || !Catalog.ContainsKey(g.Row)) continue;
+            if (g.Archived || !g.Achievement || g.Done && (!g.CountBehindUnlock || !g.HasValue) || !Catalog.ContainsKey(g.Row)) continue;
             long eligible = due.GetValueOrDefault(g.Row);
             if (eligible > now || eligible >= oldest) continue;
             oldest = eligible;

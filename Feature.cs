@@ -103,6 +103,7 @@ internal sealed partial class Feature : IDisposable
         }
         if (duties != null) duties.DutyCompleted += Cleared;
         if (client != null) client.Logout += LoggedOut;
+        if (unlocks != null) unlocks.Unlock += OnNativeUnlock;
         if (framework != null) framework.Update += Update;
     }
 
@@ -402,6 +403,7 @@ internal sealed partial class Feature : IDisposable
         if (disposed) return;
         disposed = true;
         if (framework != null) framework.Update -= Update;
+        if (unlocks != null) unlocks.Unlock -= OnNativeUnlock;
         if (client != null) client.Logout -= LoggedOut;
         if (duties != null) duties.DutyCompleted -= Cleared;
         SelectCharacter(0);

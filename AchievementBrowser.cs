@@ -66,7 +66,7 @@ internal sealed partial class Feature
             else verified.Add(g);
             if (!g.ConfirmUnlock(day)) continue;
             Changed(false);
-            if (g.HasValue && g.Notify && settings.Notifications && notices != null)
+            if (g.HasValue && g.Notify && settings.Notifications && notices != null && achievements?.Syncing != true)
             {
                 try { notices.AddNotification(new() { Title = "Achievement unlocked", Content = g.Name }); }
                 catch { /* The unlock is recorded even if notifications are unavailable. */ }
@@ -137,7 +137,8 @@ internal sealed partial class Feature
             jobIds = [0, AzureAchievements.JobFilter, .. watch.Jobs.Keys];
             jobNames = ["All jobs", "Blue Mage · Azure", .. watch.Jobs.Values];
         }
-        float top = DrawSync(c, journal, watch, compact);
+        bool help = watch.NeedsNativeWindow(Environment.TickCount64);
+        float top = 79 + (compact ? 167 : 128) + (help ? 49 : 0);
         float half = (w - 18) / 2;
         float field = compact ? half : (w - 38) / 4;
         float stride = field + 10;
@@ -204,6 +205,7 @@ internal sealed partial class Feature
             };
             reconsider = Environment.TickCount64 + 15000;
         }
+        DrawSync(c, journal, watch, compact, help);
         float y = filters + 67;
         string note = watch.Message.Length > 0 ? watch.Message : watch.Completed == null ? "Loading completion flags…"
             : state == 3 ? "Only measured counters are shown. Use Read or select an entry in game."

@@ -11,12 +11,28 @@ Track long-term FFXIV progress per character. The dashboard shows what remains, 
 5. The star pins a goal. Pinned goals sort first, then priority and earliest deadline. **Archive** pauses a goal and preserves its history. **Restore** returns it to the dashboard.
 6. **Appearance** switches between Modern 3 Obsidian and Modern 2 and adjusts text size. The title controls provide opacity and minimize. Reopen a minimized window with `/sgoals`.
 
+## Sync All Achievements
+
+Choose **Achievements → Sync All Achievements**. The scan continues if you close the Goals window. When idle, Goals requests the completion list if needed. If the game does not supply it, click **Open Achievements**, then close the game's log after it loads. The progress bar shows the catalog scan. Reading individual progress counters is a separate, rate-limited operation. You can start the scan from Hub with the local `Sentinel.SentinelGoals.Sync.v1` function too.
+
+The summary counts confirmed unlocks, currently obtainable entries, confirmed remaining entries, measured partial progress, Legacy and unconfirmed entries. It records the last successful scan per character. Scans interrupted by a transition discard partial results and restart. Previously confirmed unlocks are retained. The summary shows how many came from saved evidence when a fresh scan returned fewer.
+
+The browser defaults to **Incomplete** and **Currently obtainable**. Choose **All achievements** plus **All eras** to include every named game row. **Legacy** uses the original category IDs, including rows 16, 17, 18 and 120. **Removed** covers known retired objectives, including old exploratory missions and discontinued team competitions. **Seasonal / limited** includes event and ranking categories. **Earned legacy / removed** shows confirmed history. These filters use game category IDs and a maintained list of exceptions. The game does not supply an exhaustive live availability flag or event schedule. Category-less entries appear under **Availability unknown**. A hidden achievement can still be obtainable.
+
+Completion and numerical progress are separate. An unlock always wins over a stale partial count. A full numerical counter alone prompts another check of the completion list. **Not checked**, **Counter unavailable**, **At cap** and **Unconfirmed** describe different situations. Select a row to inspect the last counter check or reason for an unavailable reading. A timed-out request gets one delayed retry in addition to normal tracked refreshes. A prolonged pending native request can block further requests until the client frees the slot.
+
+**Recommended** considers measured progress, current job, available jobs, local place name, rewards, tracked pace, approximate session duration, related activity and available Sentinel integrations. These are planning hints. Several rows in a category can have different requirements. **Closest to completion**, **Rewards first** and catalog order are also available.
+
+Expand an achievement or select a tracked goal for **Open Relevant Plugin**. Only reviewed local routes are used. A missing route, including PvP when no supported plugin is registered, displays an availability message. **Set up activity** asks for confirmation before opening the first suggested plugin, tracking the goal and assigning an activity. Review the specific workflow in that plugin before starting. Goals sends no game commands and never starts automation.
+
+**Share counter** is off by default on each tracked achievement. Enabling it permits the local `Sentinel.SentinelGoals.DuoProgress.v1` function to return a verified current and target pair for that row. Recipients require separate consent in Duo. Archived, unverified and stale partial counts are excluded. Removing a goal turns off its counter permission. Aggregate sharing has its own switch.
+
 ## Achievement watchlist
 
 1. Open **Achievements** or use `/sgoals achievements`. Search by localized name, requirement, reward or row ID. Filter by completion, tracking state, category, job and reward. Job filtering uses the game’s class and job categories. A row without that metadata can still be found by name. Selecting the name expands the full requirement.
 2. Choose **Add to Goals**. The star pins a goal. Select a goal to see the achievement, reward, current and required totals, percent, remaining count and measured gains. **Edit** changes its priority, deadline and notification settings. **Move up** and **Move down** set a custom order within the pinned and unpinned sections. **Priority sort** restores automatic order. **Remove** keeps history in Archive. Adding the achievement again restores that goal.
 3. **History** shows observed changes and running totals by UTC date. Days without a counter reading are marked **No reading**. The completion list includes archived tracked achievements. Dates reflect when an unlock was first confirmed locally. Previously earned achievements can predate that observation. Changes between sessions are attributed to the day the game next reports them.
-4. Use **Read** to prioritize one achievement. Native requests pause while busy or while the game’s Achievements window is visible. To refresh an unavailable reading, select it in the game’s Achievements window, then close that window and use **Read** while idle. **Refresh** schedules a new scan. The plugin cannot request every numerical value at once.
+4. Use **Read** to prioritize one achievement. Native requests pause while busy or while the game’s Achievements window is visible. To refresh an unavailable reading, select it in the game’s Achievements window, then close that window and use **Read** while idle. **Sync All Achievements** schedules a full scan. The plugin cannot request every numerical value at once.
 
 ### Optional Blue Mage filter
 
@@ -56,7 +72,7 @@ Local counters start at zero. They record only events received while the goal is
 ## Pinned views and local IPC
 
 - `/sgoals overlay` toggles the floating window. Pin at least one goal. While unlocked, drag its title, adjust its own opacity, minimize it to the header or restore it with the plus button. In **Tracking**, set one to six rows, lock it for click-through or reset the position. Unlock it there to use the title controls again.
-- In **Sentinel Hub**, use dashboard customization to show and order the Goals widget or add Quick Launch. The summary contains up to two pinned source labels, their counts and today's gains. Personal labels stay in Goals.
+- In **Sentinel Hub**, use dashboard customization to show and order the Goals widget or add Quick Launch. The summary includes sync status and up to two pinned source labels with counts and daily gains. Personal labels stay in Goals.
 - For **Sentinel HUD**, enable **Tracking → Share pins with Sentinel HUD** for this character, then enable pinned goals on HUD's **General** page. The top-center HUD readout is independent of the movable overlay.
 - **Tracking → Share totals with Duo** is off by default for each character. The local `Sentinel.SentinelGoals.Duo.v1` channel returns counts of active, completed among active, and pinned goals in that order, separated by pipes. It returns an empty string when disabled or logged out. Select which friends may receive totals separately in Duo. Goal names and individual achievement IDs stay out of this channel.
 - `Sentinel.SentinelGoals.TrackItem.v1` takes a base item ID and opens a proposed manual acquisition goal. Review it and select **Create goal**. Item links return false when a draft or edit is in progress. Cancel or save the previous edit first.
@@ -66,6 +82,8 @@ Local counters start at zero. They record only events received while the goal is
 - Selected game logs are checked in bounded batches on the framework thread about every 30 seconds. The achievement catalog builds on demand. Numerical requests are spaced at least 3.5 seconds apart and tracked measurements normally refresh about every three minutes or following a duty. Optional workflow checks run at most once per second while the dashboard is visible. Changes to game readings and local credits are saved in batches, including a flush on unload and character change.
 
 ## Verification
+
+Automated checks cover interrupted scans, offline positive evidence, separation of counters and unlocks, character isolation, request throttling, historical categories, routing and sharing consent. Actual native list loading, event classifications, character transitions, optional plugin entry points and measurements still require live checks. Compare the confirmed count to the in-game list, enter a duty during a scan, follow the resume behavior and verify that a previously earned row keeps its unlock without a readable counter.
 
 Run `dotnet build -c Release` and `dotnet run --project tests -c Release` with .NET 10, Dalamud API 15 development libraries and the pinned SentinelCore packages prepared as in the release workflow. Test fixtures are excluded from the plugin.
 

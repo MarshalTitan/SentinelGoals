@@ -4,7 +4,7 @@
     <Author>MTitan</Author>
     <Name>Sentinel Goals</Name>
     <Punchline>Track personal progression, milestones and upcoming opportunities.</Punchline>
-    <Description>Track personal progression, milestones and upcoming opportunities. Use /sgoals to open Sentinel Goals. Filter achievements by Blue Mage with optional Sentinel Azure integration. Works independently of Sentinel Hub.</Description>
+    <Description>Track personal progression, milestones and upcoming opportunities. Use /sgoals to open Sentinel Goals. Sync full achievement lists, filter historical entries, inspect counter checks and open related Sentinel plugins. Works independently of Sentinel Hub.</Description>
     <RepoUrl>https://github.com/MarshalTitan/SentinelGoals</RepoUrl>
     <IconUrl>https://raw.githubusercontent.com/MarshalTitan/SentinelGoals/main/assets/icon.png</IconUrl>
     <Tags>sentinel;utility;goals</Tags>

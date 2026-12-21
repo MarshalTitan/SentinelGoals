@@ -2,6 +2,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using SentinelCore.Ipc;
 using SentinelCore.UI;
@@ -17,6 +18,16 @@ internal sealed partial class Feature
     private ICommandManager? commandManager;
     private ICallGateProvider<bool>? syncEndpoint;
     private ICallGateProvider<uint, string>? duoProgress;
+
+    private void OnNativeUnlock(RowRef row)
+    {
+        // A confirmed event can arrive before a full list is available.
+        // Cross-thread or transitioning clients reconcile via the next scan.
+        if (!ReadyForSync() || !row.TryGetValue<Achievement>(out var achievement) ||
+            achievement.RowId == 0 || string.IsNullOrWhiteSpace(achievement.Name.ToString())) return;
+        OnUnlock(achievement.RowId);
+        achievements?.Recheck();
+    }
 
     internal void ConnectAchievements(IDalamudPluginInterface pi, ICommandManager commands)
     {
@@ -94,10 +105,9 @@ internal sealed partial class Feature
         catch { /* Manual opening still works when the agent is unavailable. */ }
     }
 
-    private float DrawSync(ObsidianCanvas c, Journal journal, AchievementWatch watch, bool compact)
+    private void DrawSync(ObsidianCanvas c, Journal journal, AchievementWatch watch, bool compact, bool help)
     {
         var height = compact ? 167 : 128;
-        bool help = watch.NeedsNativeWindow(Environment.TickCount64);
         if (help) height += 49;
         var box = c.At(0, 66, c.Width, height);
         var w = box.Width;
@@ -121,7 +131,6 @@ internal sealed partial class Feature
         if (help && box.Button("openAchievements", "Open Achievements", 16, y + 66, 225, 38,
             color: RequestsPaused ? Muted : Mint, hint: "Open the native Achievements log while idle. Close it again for counter requests."))
             OpenAchievements();
-        return 66 + height + 13;
     }
 
     private static string ExplainCounter(AchievementWatch watch, AchievementInfo info, Goal? goal, bool? complete)
@@ -139,7 +148,7 @@ internal sealed partial class Feature
     {
         // Do not treat game data, IPC, or saved text as executable commands.
         if (HubDirectory.Find(id) is not { } tool) return false;
-        try { if (request(tool.OpenSettings)) return true; } catch { }
+        try { if (request(tool.OpenSettings)) return true; } catch { /* Try the registered command. */ }
         try { return command(tool.Command); } catch { return false; }
     }
 

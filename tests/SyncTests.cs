@@ -55,6 +55,7 @@ internal static class SyncTests
             && goal.Figure == "Complete" && feature.CounterForDuo(row.Id) == "", "Previous evidence retained, stale counts suppressed");
         check(feature.Summary().Contains("confirmed") && feature.Summary().Contains("Complete")
             && !feature.Summary().Contains("Private") && feature.Summary().Length <= 160, "Hub sync and pin summary without personal labels");
+        check(!watch.Record(journal, new(16, 1, 2), Goal.Day), "Saved untracked unlocks also suppress stale counts");
         var reload = JsonConvert.DeserializeObject<Settings>(JsonConvert.SerializeObject(prefs))!;
         var loaded = reload.Open(101);
         check(loaded.Earned.Count == 2 && loaded.LastAchievementSync != null && reload.Open(102).Earned.Count == 0,
