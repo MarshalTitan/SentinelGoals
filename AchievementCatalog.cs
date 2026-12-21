@@ -7,7 +7,7 @@ namespace SentinelGoals;
 internal enum Prize { None = 0, Mount = 1, Minion = 2, Title = 4, Item = 8 }
 
 internal sealed record AchievementInfo(uint Id, string Name, string Requirement, uint Icon, string Category,
-    string Reward, uint RewardIcon, Prize Prizes, ulong Jobs, int? SheetTarget, int Points)
+    string Reward, uint RewardIcon, Prize Prizes, ulong Jobs, int? SheetTarget, int Points, uint CategoryId = 0, uint Kind = 0)
 {
     public bool Matches(string search, string? category, int job, Prize prize)
         => (category == null || Category == category)
@@ -56,8 +56,10 @@ internal sealed record AchievementInfo(uint Id, string Name, string Requirement,
             yield return 1;
         }
         var categories = new Dictionary<uint, string>();
+        var kinds = new Dictionary<uint, uint>();
         foreach (var cat in data.GetExcelSheet<AchievementCategory>())
         {
+            kinds[cat.RowId] = cat.AchievementKind.RowId;
             var group = cat.AchievementKind.ValueNullable?.Name.ToString() ?? "";
             var name = cat.Name.ToString();
             if (name.Length > 0) categories[cat.RowId] = group.Length > 0 ? $"{group} · {name}" : name;
@@ -93,7 +95,8 @@ internal sealed record AchievementInfo(uint Id, string Name, string Requirement,
             add(new(a.RowId, a.Name.ToString(), a.Description.ToString().ReplaceLineEndings(" "),
                 a.Icon, categories.GetValueOrDefault(a.AchievementCategory.RowId, "Other"),
                 reward, icon, prize, groups.GetValueOrDefault(a.AchievementTarget.RowId),
-                threshold is > 0 and <= Goal.Max ? (int)threshold : null, a.Points));
+                threshold is > 0 and <= Goal.Max ? (int)threshold : null, a.Points,
+                a.AchievementCategory.RowId, kinds.GetValueOrDefault(a.AchievementCategory.RowId)));
             yield return 1;
         }
     }

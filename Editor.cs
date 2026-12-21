@@ -223,7 +223,11 @@ internal sealed partial class Feature
         if (current == null)
         {
             Book.Goals.Add(g);
-            if (g.Achievement) achievements?.Inspect(g.Row);
+            if (g.Achievement)
+            {
+                if (Book.Earned.Contains(g.Row)) OnUnlock(g.Row);
+                else achievements?.Inspect(g.Row);
+            }
             results = null;
         }
         if (kind == Counter.Manual) Observe(g, amount);

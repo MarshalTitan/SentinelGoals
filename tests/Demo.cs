@@ -39,7 +39,7 @@ internal static class Demo
         })
         {
             var info = new AchievementInfo(id, name, $"Complete {required} qualifying duties as a warrior.", 0,
-                "Battle · General", item, 0, id == 1958 ? Prize.Mount : id == 1957 ? Prize.None : Prize.Title, 1UL << 21, required, 10);
+                "Battle · General", item, 0, id == 1958 ? Prize.Mount : id == 1957 ? Prize.None : Prize.Title, 1UL << 21, required, 10, 1, 1);
             catalog.Catalog.Add(id, info);
             if (progress.HasValue) catalog.Readings.Add(id, new(id, progress.Value, (uint)required));
         }
@@ -56,6 +56,7 @@ internal static class Demo
             };
             g.Observe(100, Goal.Day - 2);
             if (id != 1957) { g.Observe(112, Goal.Day - 1); g.Observe(130, Goal.Day); }
+            if (id == 1957) g.ConfirmUnlock(Goal.Day);
             journal.Goals.Insert(id == 1958 ? 0 : 1, g);
         }
         feature.Publish();

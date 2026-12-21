@@ -29,6 +29,7 @@ public sealed class Plugin : IDalamudPlugin
                 feature.Summary);
             feature.Fonts = host.Fonts;
             feature.ConnectItems(pi, dataManager, host.Reveal);
+            feature.ConnectAchievements(pi, commands);
         }
         catch { feature.Dispose(); throw; }
     }

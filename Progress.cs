@@ -31,8 +31,16 @@ public sealed class Settings : SentinelPreferences
         if (!Characters.TryGetValue(key, out var journal) || journal is null)
             Characters[key] = journal = new();
         journal.Goals ??= [];
+        journal.Earned ??= [];
+        journal.Earned.Remove(0);
         journal.Goals.RemoveAll(g => g == null);
-        foreach (var g in journal.Goals) g.Normalize();
+        foreach (var g in journal.Goals)
+        {
+            g.Normalize();
+            if (g.Achievement && g.Unlocked && g.Row != 0) journal.Earned.Add(g.Row);
+        }
+        foreach (var g in journal.Goals)
+            if (g.Achievement && journal.Earned.Contains(g.Row)) g.ConfirmUnlock(Goal.Day);
         return journal;
     }
 }
@@ -89,6 +97,10 @@ internal static class Sources
 public sealed class Journal
 {
     public List<Goal> Goals { get; set; } = [];
+    // Only affirmative native evidence survives a reload. A missing bit on
+    // a later scan cannot invalidate a previously observed unlock.
+    public HashSet<uint> Earned { get; set; } = [];
+    public DateTimeOffset? LastAchievementSync { get; set; }
     public bool ShareHud { get; set; }
     public bool ShareDuo { get; set; }
     public bool ShareRoster { get; set; }
@@ -150,6 +162,7 @@ public sealed class Goal
 
     // v1 stored a 0/1 completion flag for a single achievement. Retain it as unlock
     // evidence only. A numeric reading must establish its own independent baseline.
+    public bool ShareCounter { get; set; }
     public bool NumericAchievement { get; set; }
     public bool Unlocked { get; set; }
     public int CompletionDay { get; set; }
@@ -161,7 +174,7 @@ public sealed class Goal
     internal bool Measured(int day) => HasValue && (!Achievement || day == FirstDay || day == LastReadDay ||
         ReadDays.Contains(day) || Daily.ContainsKey(day));
     internal string Figure => CountBehindUnlock ? "Complete" : HasValue ? $"{Current:N0} / {Target:N0}" : "Unavailable";
-    internal string Rate => Done ? "Done" : HasValue ? $"{Math.Min(99.9, (double)Current * 100 / Target):0.#}%" : "—";
+    internal string Rate => Done ? "Done" : Achievement && HasValue && Current == Target ? "At cap" : HasValue ? $"{Math.Min(99.9, (double)Current * 100 / Target):0.#}%" : "—";
 
     internal bool ConfirmUnlock(int day)
     {
@@ -191,8 +204,8 @@ public sealed class Goal
         return true;
     }
 
-    internal int Remaining => Math.Max(0, Target - Current);
-    internal bool Done => Achievement && Unlocked || HasValue && Remaining == 0;
+    internal int Remaining => Achievement && Unlocked ? 0 : Math.Max(0, Target - Current);
+    internal bool Done => Achievement ? Unlocked : HasValue && Remaining == 0;
     internal float Fraction => Math.Min(1, (float)Current / Math.Max(1, Target));
     internal int Percent => (int)Math.Min(100L, Current * 100L / Math.Max(1, Target));
     internal int Lifetime => Current - Baseline;
@@ -229,7 +242,6 @@ public sealed class Goal
     {
         if (Archived || day <= 0 || value < 0 || value > Max || Achievement && !NumericAchievement) return 0;
         bool alreadyComplete = Achievement && Unlocked;
-        if (Achievement && value == Target) ConfirmUnlock(day);
         if (!HasValue)
         {
             FirstDay = day;
@@ -246,7 +258,8 @@ public sealed class Goal
         var previous = Math.Min(100L, High * 100L / Target);
         Current = value;
         High = Math.Max(High, value);
-        return !alreadyComplete && Notify && Percent / MilestonePercent > previous / MilestonePercent
+        // A counter at its cap can still be waiting for a native unlock.
+        return !(Achievement && value >= Target) && !alreadyComplete && Notify && Percent / MilestonePercent > previous / MilestonePercent
             ? Percent / MilestonePercent * MilestonePercent : 0;
     }
 

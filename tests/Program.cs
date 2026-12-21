@@ -109,6 +109,8 @@ Check(!new Credit(Counter.Duties).Matches(restored) && !new Credit(Counter.SRank
 Check(!restored.Accepts(new(1957, 230, 300), day+1) && !restored.Accepts(new(1958, 230, 300), day),
     "Wrong-row and out-of-order achievement replies are rejected");
 Read(restored, 300, 300, day + 2);
+Check(!restored.Done && restored.CompletionDay == 0 && restored.ConfirmUnlock(day + 2),
+    "A capped counter requires a separate unlock");
 Read(restored, 300, 300, day + 3);
 Check(restored.Done && restored.CompletionDay == day + 2 && restored.Gains(day+3).Today == 0 && restored.Remaining == 0,
     "Completion date survives repeated final replies");
@@ -247,5 +249,6 @@ using (var item = new Feature(new(), () => {}, null, null, null, null, null, nul
     item.SelectCharacter(777);
     Check(item.DraftName=="" && item.RosterSummary()=="", "Switching character clears pending draft and Roster access");
 }
+SyncTests.Run(Check);
 SentinelGoals.SurfaceTests.Run();
 Console.WriteLine($"{passed} Sentinel Goals checks passed");

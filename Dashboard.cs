@@ -182,12 +182,12 @@ internal sealed partial class Feature
             LoadEditor(g);
         }
         string left = source.Unit == "left" ? $"{g.Remaining:N0} left" : $"{g.Remaining:N0} {source.Unit} left";
-        string state = g.Done ? "Complete" : !g.HasValue ? "Waiting for data" : left;
+        string state = g.Done ? "Complete" : g.Achievement && g.HasValue && g.Current == g.Target ? "At cap · checking unlock" : !g.HasValue ? "Waiting for data" : left;
         c.Text(state, 22, 94, 26, w - 164, g.Done ? Mint : Ink, true);
         c.Pill(Priorities[g.Priority], w - 131, 77, 110, 34, g.Priority == 2 ? Gold : Silver);
         var estimate = g.Estimate(day);
         var eta = estimate is { } d ? $"Est. {DateOnly.FromDayNumber(d):MMM d, yyyy}" : "No estimate";
-        if (Stale(g)) eta = g.Source is Counter.Achievement or Counter.Achievements ? "Open Achievements" : "Awaiting log";
+        if (Stale(g) && !g.Done) eta = g.Source is Counter.Achievement or Counter.Achievements ? "Open Achievements" : "Awaiting log";
         c.Text(eta, 22, 136, 19, w / 2 - 26, Silver);
         c.Text(g.DueDay > 0 ? "Due " + g.Due : g.Due, w / 2, 136, 19, w / 2 - 22, g.DueDay > 0 && day > g.DueDay && !g.Done ? Gold : Silver, align: 1);
         c.Line(22, 162, w - 22, 162, Rule, alpha: .7f);
@@ -218,6 +218,7 @@ internal sealed partial class Feature
         if (c.Button("archive", g.Achievement ? "Remove" : "Archive", w - 167, 251, 146, 41, ObsidianIcon.Book, hint: "Remove from active goals and keep history in Archive"))
         {
             g.Archived = true;
+            g.ShareCounter = false;
             results = null;
             Changed();
         }
@@ -276,6 +277,7 @@ internal sealed partial class Feature
             if (box.Button($"restore{i}", "Restore", c.Width - 156, y - 21, 132, 42, color: Mint))
             {
                 g.Archived = false;
+                if (g.Achievement && journal.Earned.Contains(g.Row)) OnUnlock(g.Row);
                 results = null;
                 selected = g;
                 SetPage(journal, g);

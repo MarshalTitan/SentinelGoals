@@ -63,7 +63,9 @@ internal sealed partial class Feature : IDisposable
         this.duties = duties;
         this.conditions = conditions;
         this.notices = notices;
-        this.textures = textures;
+        this.data = data;
+        this.unlocks = unlocks;
+        if (textures != null && data != null) icons = new(textures, data);
         if (data != null && unlocks != null && gui != null)
             achievements = new(data, unlocks, gui);
         settings.OverlayRows = Math.Clamp(settings.OverlayRows, 1, 6);
@@ -72,6 +74,7 @@ internal sealed partial class Feature : IDisposable
             game = new(data, unlocks, player);
         if (pi != null)
         {
+            pluginInterface = pi;
             sender = new(pi, SignalSource.Goals);
             listener = SentinelSignals.Listen(pi, Receive);
             foreach (var endpoint in new[] { "SentinelSRank.Workflow.IsBusy", "SentinelTrain.Workflow.IsBusy", "SentinelLeves.Workflow.IsBusy" })
@@ -128,9 +131,15 @@ internal sealed partial class Feature : IDisposable
     {
         pins = Book?.Pinned.Take(settings.OverlayRows).ToArray() ?? [];
         var text = Book?.Summary(day) ?? "Waiting for character";
+        if (Book != null && (achievements?.Syncing == true || Book.LastAchievementSync.HasValue))
+        {
+            var sync = achievements?.Syncing == true ? "Syncing achievements" : $"{Book.Earned.Count:N0} achievements confirmed";
+            text = $"{sync}\n{text.Replace("\n", "  ·  ")}";
+            if (text.Length > 160) text = text[..160];
+        }
         Volatile.Write(ref summary, text);
         Volatile.Write(ref duoText, Book?.DuoTotals() ?? "");
-        Volatile.Write(ref hudText, Book is { ShareHud: true } && pins.Length != 0 ? text : "");
+        Volatile.Write(ref hudText, Book is { ShareHud: true } && pins.Length != 0 ? Book.Summary(day) : "");
     }
 
     private void Changed(bool immediately = true)
@@ -359,7 +368,7 @@ internal sealed partial class Feature : IDisposable
     private IEnumerable<int> ReadStats(Journal journal)
     {
         if (game == null) yield break;
-        var groups = journal.Active.Where(g => g.Source.Describe().Kind == Evidence.Game && !g.Achievement).GroupBy(g => (g.Source, g.Row)).ToArray();
+        var groups = journal.Active.Where(g => g.Source.Describe().Kind == Evidence.Game && !g.Achievement && (g.Source != Counter.Achievements || achievements == null)).GroupBy(g => (g.Source, g.Row)).ToArray();
         foreach (var group in groups)
         {
             var (source, row) = group.Key;
@@ -400,6 +409,8 @@ internal sealed partial class Feature : IDisposable
         sender?.Dispose();
         try { hud?.UnregisterFunc(); } catch { }
         try { duo?.UnregisterFunc(); } catch { }
+        try { duoProgress?.UnregisterFunc(); } catch { }
+        try { syncEndpoint?.UnregisterFunc(); } catch { }
         try { roster?.UnregisterFunc(); } catch { }
         try { trackItem?.UnregisterFunc(); } catch { }
     }

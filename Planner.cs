@@ -28,7 +28,7 @@ internal static class Planner
         "PvP", "Treasure maps", "Crafting", "Gathering", "Deep dungeons", "Blue mage", "Sightseeing"
     ];
 
-    private static int Minutes(Pursuit p) => p switch
+    internal static int Minutes(Pursuit p) => p switch
     {
         Pursuit.Battleleves or Pursuit.Fishing or Pursuit.Crafting or Pursuit.Gathering => 15,
         Pursuit.PvP or Pursuit.Trials or Pursuit.Sightseeing => 30,

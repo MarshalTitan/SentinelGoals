@@ -26,7 +26,18 @@ internal sealed partial class Feature
             : $"Measured through {DateOnly.FromDayNumber(Math.Clamp(g.LastReadDay, 1, DateOnly.MaxValue.DayNumber)):MMM d, yyyy} UTC.";
         card.Text(detail, wide ? 6 : 182, wide ? card.Height + 22 : 174, 19,
             c.Width - (wide ? 12 : 202), g.HasValue ? Silver : Gold);
-        return y + card.Height + (wide ? 54 : 16);
+        y += card.Height + (wide ? 54 : 16);
+        if (c.Button("shareDuoCounter", g.ShareCounter ? "Stop sharing counter" : "Share counter",
+            6, y, 235, 40, color: g.ShareCounter ? Mint : Silver,
+            hint: "Allow Duo to read this measured counter. Select recipients separately in Duo."))
+        {
+            g.ShareCounter = !g.ShareCounter;
+            Changed();
+        }
+        c.Text("Duo · separate friend permission required", 254, y + 21, 18, c.Width - 264, Muted);
+        y += 54;
+        if (info != null && Book != null) y = PluginOptions(c, Book, info, AchievementPlan.Activity(info), y);
+        return y;
     }
 
     private float GoalControls(ObsidianCanvas c, Journal journal, Goal goal, Goal[] goals, float y)
