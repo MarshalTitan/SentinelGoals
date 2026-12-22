@@ -150,6 +150,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Changed(bool immediately = true)
     {
+        offers.Clear();
         Publish();
         if (saveAt == 0) saveAt = Environment.TickCount64 + 1500;
         if (immediately) Flush();
@@ -187,6 +188,7 @@ internal sealed partial class Feature : IDisposable
         status = "";
         ResetEditor();
         ResetBrowser();
+        offers.Clear();
         roadsSearch="";inspect=0;roadsOffset=heatOffset=reserveItem=reserveQuantity=0;
         achievements?.Reset();
         day = Goal.Day;
@@ -415,6 +417,8 @@ internal sealed partial class Feature : IDisposable
         if (duties != null) duties.DutyCompleted -= Cleared;
         SelectCharacter(0);
         planning?.Dispose();
+        try {opportunityProvider?.UnregisterFunc();}catch{}
+        try {achievementLink?.UnregisterFunc();}catch{}
         buildExpansions?.Dispose();
         try {sharedRoadmap?.UnregisterFunc();}catch{}
         try {itemNeeds?.UnregisterFunc();}catch{}

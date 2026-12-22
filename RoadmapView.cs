@@ -27,6 +27,7 @@ internal sealed partial class Feature
     private int roadMode;
     internal void ConnectPlanning(IDalamudPluginInterface pi,IDataManager sheets,Action reveal)
     {
+        ConnectOpportunities(pi,reveal);
         planning=new(pi,"SentinelGoals",GoalsAdvice,id=>ReadyForSync() &&
             sheets.GetExcelSheet<Item>().GetRowOrDefault(id) is { } item && PrepareItem(item.Name.ExtractText(),reveal),
             ()=>JsonSerializer.Serialize(new{settings.OverlayRows,settings.ReserveMinutes}), RestoreRoadmap);
@@ -57,27 +58,7 @@ internal sealed partial class Feature
         catch(JsonException){return false;}
         catch(InvalidOperationException){return false;}
     }
-    private IEnumerable<ActivityOffer> GoalsAdvice()
-    {
-        if(!ReadyForSync() || Book is not {} j || achievements is not { Built:true,Completed:not null } a)yield break;
-        var current=Context();
-        var goals=j.Active.Where(x=>x.Achievement).DistinctBy(x=>x.Row).ToDictionary(x=>x.Row);
-        var candidates=a.Catalog.Values.Where(x=>AchievementPlan.Classify(x)==Availability.Current &&
-                Completion(a,j,x.Id,goals.GetValueOrDefault(x.Id))==false)
-            .Select(x=>(Row:x,Activity:AchievementPlan.Activity(x),Goal:goals.GetValueOrDefault(x.Id),Reading:a.Readings.GetValueOrDefault(x.Id)))
-            .Where(x=>x.Activity!=Pursuit.Other || x.Goal!=null || x.Reading.Valid);
-        var groups=candidates.GroupBy(x=>x.Activity).ToArray();
-        var ranked=groups.SelectMany(g=>g.Select(x=>(x.Row,x.Goal,Rank:AchievementPlan.Rank(x.Row,g.Key,current,x.Goal,x.Reading,1))))
-            .Where(x=>x.Rank.JobUnlocked!=false).OrderByDescending(x=>x.Goal?.Pinned==true).ThenByDescending(x=>x.Rank.Score);
-        foreach(var (row,goal,rank) in ranked.Take(64))
-        {
-            static string Safe(string value)=>new(value.Where(ch=>!char.IsControl(ch)).Take(155).ToArray());
-            var deadline=goal?.DueDay>0?new DateTimeOffset(DateOnly.FromDayNumber(goal.DueDay).ToDateTime(TimeOnly.MaxValue),TimeSpan.Zero).ToUnixTimeSeconds():0;
-            yield return new("Achievement",Safe(row.Name),Safe(rank.Reason),Safe(row.Reward),Planner.Minutes(rank.Activity),
-                goal?.Pinned==true?65:25,Math.Clamp(rank.Score,1,100),RowId:row.Id,DeadlineUtc:deadline<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()?0:deadline,
-                Territory:rank.Here?client?.TerritoryType??0:0,Job:rank.OnJob?(uint)current.Job:0);
-        }
-    }
+    private IEnumerable<ActivityOffer> GoalsAdvice()=>GetOffers("Achievement",0,true);
 
     private IEnumerable<int> IndexRegions(AchievementWatch a)
     {

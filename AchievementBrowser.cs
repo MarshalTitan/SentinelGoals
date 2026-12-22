@@ -28,7 +28,7 @@ internal sealed partial class Feature
 
     private void ResetBrowser()
     {
-        azure.Reset();
+        azure.Reset();directRow=0;
         filter = "";
         group = jobIndex = reward = scope = offset = historyStart = completionStart = 0;
         state = order = 1;
@@ -162,7 +162,7 @@ internal sealed partial class Feature
         }
         else azure.Reset();
         if (scope == 5 && state != 2) { state = 2; edited = true; }
-        if (edited) { results = null; offset = 0; expanded = configure = 0; openStatus = ""; }
+        if (edited) { directRow=0;results = null; offset = 0; expanded = configure = 0; openStatus = ""; }
         if (order == 1 && Environment.TickCount64 >= reconsider) results = null;
         if (revision != watch.Revision || results == null)
         {
@@ -179,6 +179,7 @@ internal sealed partial class Feature
                 bool progressing = measured ? r.Current > 0 && r.Current < r.Required :
                     goal is { HasValue: true, Current: > 0, Done: false } && goal.Current < goal.Target;
                 totals.Include(info, complete, progressing);
+                if(directRow!=0 && directRow!=info.Id)continue;
                 if (blue && !azure.Contains(info.Id)) continue;
                 if (!info.Matches(search, group == 0 ? null : categories[group], blue ? 0 : job, PrizeTypes[reward])) continue;
                 if (!AchievementPlan.InScope(info, scope, complete)) continue;

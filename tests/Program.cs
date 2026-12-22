@@ -11,6 +11,7 @@ void Check(bool value, string label)
 }
 
 AzureTests.Run(Check);
+OpportunityTests.Run(Check);
 {
     var restoreSettings=new Settings();
     using var restoreTest=new Feature(restoreSettings,()=>{},null,null,null,null,null,null,null,null,null);
