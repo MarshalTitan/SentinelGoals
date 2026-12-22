@@ -11,6 +11,24 @@ void Check(bool value, string label)
 }
 
 AzureTests.Run(Check);
+{
+    AchievementInfo Entry(uint id,string title,uint cat)=>new(id,title,"Condition",0,"Tests","Reward",0,Prize.None,0,(int)id,5,cat);
+    var chains=Roadmap.Group([Entry(9,"Wins II",2),Entry(3,"Wins I",2),Entry(4,"Wins III",4)]);
+    Check(chains.Length==2 && chains[0].First().Id==3,"Chains stay in the correct category and order");
+    var current=new Goal{Source=Counter.Achievement,NumericAchievement=true,Row=22,Target=100};
+    var journal=new Journal{Goals=[current]};
+    var prefs=new GoalOptions{PerWeek=7,Item=50,Reserved=20};
+    journal.Plans[22]=prefs;
+    current.Observe(20,100);current.Observe(50,105);
+    Check(Roadmap.Forecast(current,105,prefs)==155 && Roadmap.Forecast(current,105,null)==115,"Observed rates and weekly limits");
+    Check(Roadmap.Needs(journal)[50]==20 && Roadmap.Shared(journal).Length==0,"Reservations remain local by default");
+    prefs.Shared=true;
+    Check(Roadmap.Shared(journal).SequenceEqual(new uint[]{22}),"Duo permission exposes selected row ID only");
+    current.ConfirmUnlock(105);
+    Check(Roadmap.Needs(journal).Count==0 && Roadmap.Calendar(journal,105).Sum()==0,"Scans do not fabricate earned dates or retain reservations");
+    journal.NativeDates[22]=104;
+    Check(Roadmap.Calendar(journal,105)[1]==1 && Roadmap.Forecast(current,105,prefs)==null,"Native calendar and completed goals");
+}
 
 var day = new DateOnly(2026, 2, 2).DayNumber; // Monday
 var fish = new Goal { Source = Counter.BigFish, Name = "Fish", Target = 40, Activity = Pursuit.Fishing };

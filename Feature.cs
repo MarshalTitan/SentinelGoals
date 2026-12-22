@@ -182,6 +182,7 @@ internal sealed partial class Feature : IDisposable
         status = "";
         ResetEditor();
         ResetBrowser();
+        roadsSearch="";inspect=0;roadsOffset=heatOffset=reserveItem=reserveQuantity=0;
         achievements?.Reset();
         day = Goal.Day;
         providerBusy = false;
@@ -307,6 +308,7 @@ internal sealed partial class Feature : IDisposable
 
     private void Update(IFramework _)
     {
+        if(buildExpansions!=null)try{Step(ref buildExpansions,24);}catch{buildExpansions=null;}
         if (disposed) return;
         var now = Environment.TickCount64;
         if (saveAt > 0 && now >= saveAt) Flush();
@@ -407,6 +409,10 @@ internal sealed partial class Feature : IDisposable
         if (client != null) client.Logout -= LoggedOut;
         if (duties != null) duties.DutyCompleted -= Cleared;
         SelectCharacter(0);
+        planning?.Dispose();
+        buildExpansions?.Dispose();
+        try {sharedRoadmap?.UnregisterFunc();}catch{}
+        try {itemNeeds?.UnregisterFunc();}catch{}
         listener?.Dispose();
         sender?.Dispose();
         try { hud?.UnregisterFunc(); } catch { }

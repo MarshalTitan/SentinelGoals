@@ -32,6 +32,8 @@ public sealed class Settings : SentinelPreferences
             Characters[key] = journal = new();
         journal.Goals ??= [];
         journal.Earned ??= [];
+        journal.NativeDates ??= [];
+        journal.Plans ??= [];
         journal.Earned.Remove(0);
         journal.Goals.RemoveAll(g => g == null);
         foreach (var g in journal.Goals)
@@ -99,6 +101,8 @@ public sealed class Journal
     public List<Goal> Goals { get; set; } = [];
     // Only affirmative native evidence survives a reload. A missing bit on
     // a later scan cannot invalidate a previously observed unlock.
+    public Dictionary<uint,int> NativeDates {get;set;}=[];
+    public Dictionary<uint,GoalOptions> Plans {get;set;}=[];
     public HashSet<uint> Earned { get; set; } = [];
     public DateTimeOffset? LastAchievementSync { get; set; }
     public bool ShareHud { get; set; }

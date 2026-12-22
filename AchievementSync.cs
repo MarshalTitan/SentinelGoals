@@ -25,6 +25,7 @@ internal sealed partial class Feature
         // Cross-thread or transitioning clients reconcile via the next scan.
         if (!ReadyForSync() || !row.TryGetValue<Achievement>(out var achievement) ||
             achievement.RowId == 0 || string.IsNullOrWhiteSpace(achievement.Name.ToString())) return;
+        if(Book!=null && Book.NativeDates.TryAdd(achievement.RowId,Goal.Day))Changed(false);
         OnUnlock(achievement.RowId);
         achievements?.Recheck();
     }

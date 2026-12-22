@@ -13,7 +13,8 @@ internal sealed partial class Feature
         new(2, "History", ObsidianIcon.History),
         new(3, "Archive", ObsidianIcon.Book),
         new(4, "Tracking", ObsidianIcon.Tune, true),
-        new(5, "Achievements", ObsidianIcon.Star)
+        new(5, "Achievements", ObsidianIcon.Star),
+        new(6,"Roadmaps",ObsidianIcon.Layers)
     ];
 
     private Goal? selected;
@@ -36,6 +37,7 @@ internal sealed partial class Feature
             case 3: Archive(c, Book); break;
             case 4: Options(c, Book); break;
             case 5: Browser(c, Book); break;
+            case 6: Roadmaps(c,Book); break;
             default:
                 if (editing != null) Editor(c, editing);
                 else Overview(c, Book, false);

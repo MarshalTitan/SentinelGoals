@@ -92,3 +92,11 @@ For live validation, compare the fishing and unlock totals against your characte
 For an achievement check, compare a partly completed native counter with the first reading in Goals. Confirm no initial gain. Complete a qualifying duty and verify the change once after leaving the duty and settling loot. Reopen the plugin and check the same total, history, order and archived goals. Try an achievement without a numerical counter, inspect before and after a character switch, and verify Duo totals remain disabled for the second character.
 
 For the optional Azure check, filter by **Blue Mage · Azure**, add one entry and verify its game reading. Disable Azure while the filter is open. The list should clear and the pinned goal should remain. Re-enable Azure and switch characters. Confirm the browser resets and only the new character's goals appear.
+
+## Roadmaps · 0.2.2.0
+
+Open **Roadmaps** and search for a title or ID. Numbered titles sharing a category and job are grouped by threshold and then catalog ID. These are suggested families. Only the displayed game requirements establish prerequisites. Review each reward, track the milestone and set daily and weekly limits if applicable. Set one item ID and quantity on a tracked achievement to reserve it in Inventory. Clearing the reservation, archiving or completing the goal releases it.
+
+Forecasts compare measured gains over up to 28 days with a double-pace scenario. User-entered daily and weekly throughput limits constrain both projections. Entries without measurements retain an unknown date. Related activities can advance several goals, subject to the specific requirements. Calendar cells count native achievement events since this release, omitting historical scans. Expansion area figures use unambiguous place names in localized requirements and omit unmatched rows. Global rarity is unavailable without reliable population statistics.
+
+Hub receives ranked current opportunities with game titles and rewards. A separate unchecked per-achievement option offers up to twelve selected IDs to Duo. Duo also needs permission for each friend. Neither custom labels nor counter history use that endpoint.
