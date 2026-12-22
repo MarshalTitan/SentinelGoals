@@ -1,10 +1,16 @@
 # Sentinel Goals
 
+## Install or update
+
+In **Dalamud Settings → Experimental → Custom Plugin Repositories**, add `https://raw.githubusercontent.com/MarshalTitan/Sentinel/main/repo.json` once and save. Open `/xlplugins`, search for **Sentinel Goals** and choose **Install** or **Update**. The package includes its SentinelCore libraries.
+
+To rebuild an installed version, open the [release tags](https://github.com/MarshalTitan/SentinelGoals/tags) and check out `v` followed by the four-part version shown in Dalamud. Use the dependency files and [validation workflow](.github/workflows/release.yml) from that tag.
+
 Track long-term FFXIV progress per character. The dashboard shows what remains, the pace you have recorded and activities that could advance several goals. Goals runs independently of Sentinel Hub. It never queues duties, controls your character or starts another plugin's workflow.
 
 ## Getting started
 
-1. Install **Sentinel Goals** from the Sentinel Dalamud catalog. Enter `/sgoals` after logging in.
+1. Enter `/sgoals` after logging in.
 2. Select **New goal**. Choose a progress source and, where applicable, search by localized name or row ID. A collection scan can take a moment. Pick a personal target or use the current catalog size.
 3. Set a name, priority, optional target date in YYYY-MM-DD format, activity, pin and notification interval. Select **Create goal**.
 4. Select a row to inspect remaining work and daily gains. Use **Edit** to change the target or adjust a manual value. The source stays fixed to keep the history meaningful.
@@ -85,7 +91,15 @@ Local counters start at zero. They record only events received while the goal is
 
 Automated checks cover interrupted scans, offline positive evidence, separation of counters and unlocks, character isolation, request throttling, historical categories, routing and sharing consent. Actual native list loading, event classifications, character transitions, optional plugin entry points and measurements still require live checks. Compare the confirmed count to the in-game list, enter a duty during a scan, follow the resume behavior and verify that a previously earned row keeps its unlock without a readable counter.
 
-Run `dotnet build -c Release` and `dotnet run --project tests -c Release` with .NET 10, Dalamud API 15 development libraries and the pinned SentinelCore packages prepared as in the release workflow. Test fixtures are excluded from the plugin.
+With .NET 10, Python 3.12 and Dalamud API 15 development libraries installed, run the same local checks as CI. The test project builds the plugin.
+
+```powershell
+python .github/package.py prepare
+dotnet restore tests/Tests.csproj --locked-mode
+dotnet build tests/Tests.csproj -c Release --no-restore
+dotnet run --project tests/Tests.csproj -c Release --no-build
+python .github/package.py check
+```
 
 For live validation, compare the fishing and unlock totals against your character log, verify a single personal hunt credit and a duty clear, and check a manual correction at a milestone. Confirm that Scheduler reservations suppress suggestions, sharing can be disabled and switching characters clears all displayed progress. Check the overlay's saved position at several UI scales and ensure HUD clicks pass through when locked.
 
