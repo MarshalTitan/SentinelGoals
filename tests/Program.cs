@@ -237,7 +237,7 @@ Check(feature.Command("overlay") && settings.Overlay && !feature.Command("dashbo
 var preferences = new Settings { Page = 5, OverlayOpacity = .47f, OverlayMinimized = true, LockOverlay = true };
 using (var previous = new Feature(preferences, () => {}, null, null, null, null, null, null, null, null, null))
 {
-    Check(preferences.Page == 6 && !previous.Command("achievements") && preferences.Page == 5, "Appearance page migrates and the command selects Achievements");
+    Check(preferences.Page == 7 && !previous.Command("achievements") && preferences.Page == 5, "Appearance page migrates and the command selects Achievements");
 }
 var persisted = JsonConvert.DeserializeObject<Settings>(JsonConvert.SerializeObject(preferences))!;
 using (var updated = new Feature(persisted, () => {}, null, null, null, null, null, null, null, null, null))

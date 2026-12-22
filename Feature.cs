@@ -56,6 +56,11 @@ internal sealed partial class Feature : IDisposable
             if (settings.Page == 5) settings.Page = 6;
             settings.HasAchievementPage = true;
         }
+        if (!settings.HasRoadmapPage)
+        {
+            if (settings.Page == 6) settings.Page = 7;
+            settings.HasRoadmapPage=true;
+        }
         this.save = save;
         this.framework = framework;
         this.player = player;

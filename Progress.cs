@@ -8,6 +8,7 @@ public sealed class Settings : SentinelPreferences
 {
     public Dictionary<string, Journal> Characters { get; set; } = [];
     public bool HasAchievementPage { get; set; }
+    public bool HasRoadmapPage {get;set;}
     public bool Overlay { get; set; }
     public bool OverlayMinimized { get; set; }
     public float? OverlayOpacity { get; set; }
