@@ -35,6 +35,15 @@ internal static partial class Roadmap
         return span>0 && span<=DateOnly.MaxValue.DayNumber-day?day+(int)span:null;
     }
 
+    internal static (int Active,int Together,int Record) CoProgress(IEnumerable<Goal> tracked,int day)
+    {
+        var counts=new int[28];
+        foreach(var goal in tracked.Where(g=>g.Achievement).DistinctBy(g=>g.Row))
+            foreach(var pair in goal.Daily)
+                if(pair.Key>day-counts.Length && pair.Key<=day && pair.Value>0)counts[day-pair.Key]++;
+        return (counts.Count(x=>x>0),counts.Count(x=>x>1),counts.Max());
+    }
+
     internal static uint[] Shared(Journal journal)=>journal.Active.Where(g=>g.Achievement && g.Row>0 &&
         journal.Plans.GetValueOrDefault(g.Row)?.Shared==true).Select(g=>g.Row).Distinct().Take(12).ToArray();
     internal static Dictionary<uint,int> Needs(Journal journal)

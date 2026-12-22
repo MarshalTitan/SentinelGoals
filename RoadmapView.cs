@@ -17,6 +17,8 @@ internal sealed partial class Feature
     private PlanningPort? planning;
     private AchievementInfo[][]? roads;
     private string roadsSearch="";
+    private string? cachedQuery;
+    private AchievementInfo[][] foundChains=[];
     private int roadsOffset,heatOffset;
     private uint inspect;
     private int reserveItem, reserveQuantity;
@@ -27,15 +29,7 @@ internal sealed partial class Feature
     {
         planning=new(pi,"SentinelGoals",GoalsAdvice,id=>ReadyForSync() &&
             sheets.GetExcelSheet<Item>().GetRowOrDefault(id) is { } item && PrepareItem(item.Name.ExtractText(),reveal),
-            ()=>JsonSerializer.Serialize(new{settings.OverlayRows,settings.ReserveMinutes}), (json,apply)=>
-            {
-                using var d=JsonDocument.Parse(json);
-                var el=d.RootElement;
-                if(el.EnumerateObject().Count()!=2 || !el.GetProperty("OverlayRows").TryGetInt32(out int rows) ||
-                   !el.GetProperty("ReserveMinutes").TryGetInt32(out int minutes) || rows is <1 or >5 || minutes is <0 or >120)return false;
-                if(apply){settings.OverlayRows=rows;settings.ReserveMinutes=minutes;Changed();}
-                return true;
-            });
+            ()=>JsonSerializer.Serialize(new{settings.OverlayRows,settings.ReserveMinutes}), RestoreRoadmap);
         try
         {
             sharedRoadmap=pi.GetIpcProvider<string>("Sentinel.SentinelGoals.Roadmap.v1");
@@ -48,6 +42,21 @@ internal sealed partial class Feature
         } catch {}
     }
 
+    internal bool RestoreRoadmap(string json,bool apply)
+    {
+        try
+        {
+            using var d=JsonDocument.Parse(json);
+            var el=d.RootElement;
+            if(el.ValueKind!=JsonValueKind.Object || el.EnumerateObject().Count()!=2 ||
+               !el.TryGetProperty("OverlayRows",out var row) || !row.TryGetInt32(out var rows) || rows is <1 or >6 ||
+               !el.TryGetProperty("ReserveMinutes",out var time) || !time.TryGetInt32(out var minutes) || minutes is <0 or >120)return false;
+            if(apply){settings.OverlayRows=rows;settings.ReserveMinutes=minutes;Changed();}
+            return true;
+        }
+        catch(JsonException){return false;}
+        catch(InvalidOperationException){return false;}
+    }
     private IEnumerable<ActivityOffer> GoalsAdvice()
     {
         if(!ReadyForSync() || Book is not {} j || achievements is not { Built:true,Completed:not null } a)yield break;
@@ -154,8 +163,14 @@ internal sealed partial class Feature
                 AchievementPlan.Classify(info)==Availability.Current).ToArray();
             string Eta(int? eta)=>eta.HasValue?Stamp(eta.Value):"Need more history";
             if(active.Length==0)Line("Track a current achievement to compare its pace.");
+            Line("28-day records count simultaneous gains by day. They may come from separate runs.");
+
             foreach(var group in active.GroupBy(x=>AchievementPlan.Activity(a.Catalog[x.Row])).OrderByDescending(g=>g.Count()))
-                Line($"{Planner.Activities[(int)group.Key]} · {group.Count()} possible objectives · ~{Planner.Minutes(group.Key)} min per session");
+            {
+                Line($"{Planner.Activities[(int)group.Key]} · {group.Count()} possible objectives · ~{Planner.Minutes(group.Key)} min per session",Ink);
+                var gain=Roadmap.CoProgress(group,day);
+                Line($"{gain.Active} days with gains · {gain.Together} days with multiple gains · best {gain.Record} goals in one day");
+            }
             foreach(var g in active.OrderBy(g=>Roadmap.Forecast(g,day,j.Plans.GetValueOrDefault(g.Row))??int.MaxValue))
             {
                 var p=j.Plans.GetValueOrDefault(g.Row);
@@ -171,11 +186,17 @@ internal sealed partial class Feature
             if(ImGui.InputTextWithHint("##roadSearch","Search titles, requirements or IDs",ref roadsSearch,120)){inspect=0;roadsOffset=0;}
             y+=50;
             Line("Related titles are grouped by category and job. Check each requirement.",Muted);
-            var rows=roads.Where(g=>g.Any(r=>r.Matches(roadsSearch,null,0,Prize.None))).ToArray();
+            if(cachedQuery!=roadsSearch)
+            {
+                cachedQuery=roadsSearch;
+                foundChains=roadsSearch.Length==0?roads:roads.Where(g=>g.Any(r=>r.Matches(roadsSearch,null,0,Prize.None))).ToArray();
+            }
+            var rows=foundChains;
             int from=Math.Clamp(roadsOffset,0,Math.Max(0,rows.Length-1));
             foreach(var chain in rows.Skip(from).Take(6))
             {
-                var current=chain.FirstOrDefault(r=>!j.Earned.Contains(r.Id))??chain[^1];
+                var current=chain.FirstOrDefault(r=>!j.Earned.Contains(r.Id) && AchievementPlan.Classify(r)==Availability.Current)
+                    ??chain.FirstOrDefault(r=>!j.Earned.Contains(r.Id))??chain[^1];
                 int done=chain.Count(x=>j.Earned.Contains(x.Id));
                 if(c.Button("chain"+chain[0].Id,$"{done}/{chain.Length} · {current.Name}",4,y,w-8,42,
                     color:done==chain.Length?Mint:Ink))inspect=inspect==chain[0].Id?0:chain[0].Id;
@@ -188,13 +209,16 @@ internal sealed partial class Feature
                 {
                     var g=j.Active.FirstOrDefault(x=>x.Achievement&&x.Row==r.Id);
                     var earned=Completion(a,j,r.Id,g);
-                    var stateText=earned==true?"Complete":earned==null?"Unconfirmed":r.Id==current.Id?"Current":"Future";
+                    var stateText=earned==true?"Complete":earned==null?"Unconfirmed":AchievementPlan.Classify(r)!=Availability.Current?
+                        "Incomplete":r.Id==current.Id?"Current milestone":"Future";
                     DrawGameIcon(c,r.RewardIcon>0?r.RewardIcon:r.Icon,6,y+21,38,ObsidianIcon.Star);
                     c.Text($"{r.Name} · {stateText} · {AchievementPlan.Label(r)}",56,y+21,20,w-62,earned==true?Mint:Silver);
                     y+=49;
                     Line(r.Requirement);Line(r.Reward,Gold);
                     if(g==null)
                     {
+                        if(a.Readings.GetValueOrDefault(r.Id) is {Valid:true} reading)
+                            Line($"{reading.Current}/{reading.Required} · {reading.Required-reading.Current} remaining");
                         if(c.Button("trackRoad"+r.Id,"Track",5,y,137,38))Track(r,j);
                         y+=45;continue;
                     }

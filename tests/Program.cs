@@ -12,6 +12,19 @@ void Check(bool value, string label)
 
 AzureTests.Run(Check);
 {
+    var restoreSettings=new Settings();
+    using var restoreTest=new Feature(restoreSettings,()=>{},null,null,null,null,null,null,null,null,null);
+    var data="""{"OverlayRows":6,"ReserveMinutes":120}""";
+    Check(restoreTest.RestoreRoadmap(data,false) && restoreSettings.OverlayRows==3,"Preferences preview is read-only");
+    Check(restoreTest.RestoreRoadmap(data,true) && restoreSettings.OverlayRows==6 && restoreSettings.ReserveMinutes==120,"Restore maximum supported overlay");
+    Check(!restoreTest.RestoreRoadmap("""{"OverlayRows":7,"ReserveMinutes":0}""",true) &&
+        !restoreTest.RestoreRoadmap("""{"OverlayRows":3,"Other":0}""",true) && restoreSettings.OverlayRows==6,"Reject unsupported ranges and unknown fields without changes");
+    var sample1=new Goal{Row=3,Source=Counter.Achievement,Daily=new(){{49,1},{50,20},{12,2}}};
+    var sample2=new Goal{Row=4,Source=Counter.Achievement,Daily=new(){{49,2},{50,0},{51,1}}};
+    Check(Roadmap.CoProgress([sample1,sample2,sample2],50)==(2,1,2),"Records count distinct advancing achievements in last 28 days");
+}
+
+{
     AchievementInfo Entry(uint id,string title,uint cat)=>new(id,title,"Condition",0,"Tests","Reward",0,Prize.None,0,(int)id,5,cat);
     var chains=Roadmap.Group([Entry(9,"Wins II",2),Entry(3,"Wins I",2),Entry(4,"Wins III",4)]);
     Check(chains.Length==2 && chains[0].First().Id==3,"Chains stay in the correct category and order");
