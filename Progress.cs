@@ -107,6 +107,7 @@ public sealed class Journal
     public HashSet<uint> Earned { get; set; } = [];
     public DateTimeOffset? LastAchievementSync { get; set; }
     public bool ShareHud { get; set; }
+    public bool ShareHudLabels { get; set; }
     public bool ShareDuo { get; set; }
     public bool ShareRoster { get; set; }
     public bool CustomOrder { get; set; }

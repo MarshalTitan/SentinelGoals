@@ -10,6 +10,7 @@ void Check(bool value, string label)
     passed++;
 }
 
+PinTests.Run(Check);
 AzureTests.Run(Check);
 OpportunityTests.Run(Check);
 {

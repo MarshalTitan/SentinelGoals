@@ -297,8 +297,12 @@ internal sealed partial class Feature
             settings.ReserveMinutes = reserve;
             Changed(false);
         }
-        plan.Text("Enable pinned goals in HUD under General.", 23, 298, 19, width - 46, Silver);
-        plan.Text("Hub and HUD receive counts without custom labels.", 23, 328, 18, width - 46, Muted);
+        if (Switch(plan, 299, "Include custom labels in HUD", journal.ShareHudLabels))
+        {
+            journal.ShareHudLabels = !journal.ShareHudLabels;
+            Changed();
+        }
+        plan.Text("Move the small tracker in HUD → General.", 23, 341, 17, width - 46, Silver);
 
         var privacy = c.At(0, side ? 462 : 842, c.Width, 290);
         privacy.Card("Companion sharing", ObsidianIcon.Shield);
@@ -313,7 +317,7 @@ internal sealed partial class Feature
             journal.ShareRoster = !journal.ShareRoster;
             Changed();
         }
-        privacy.Text("Roster can retain progress offline. Personal goal names stay in Goals.", 22, 254, 19, c.Width-44, Silver);
+        privacy.Text("Roster can retain progress offline. It never receives personal goal names.", 22, 254, 19, c.Width-44, Silver);
         var sources = c.At(0, side ? 770 : 1150, c.Width, 349);
         sources.Card("How tracking works", ObsidianIcon.Book);
         void Row(int i, string title, string text, uint color)

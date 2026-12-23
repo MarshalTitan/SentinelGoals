@@ -80,6 +80,7 @@ internal sealed partial class Feature : IDisposable
         if (pi != null)
         {
             pluginInterface = pi;
+            RegisterPins(pi);
             sender = new(pi, SignalSource.Goals);
             listener = SentinelSignals.Listen(pi, Receive);
             foreach (var endpoint in new[] { "SentinelSRank.Workflow.IsBusy", "SentinelTrain.Workflow.IsBusy", "SentinelLeves.Workflow.IsBusy" })
@@ -145,6 +146,7 @@ internal sealed partial class Feature : IDisposable
         }
         Volatile.Write(ref summary, text);
         Volatile.Write(ref duoText, Book?.DuoTotals() ?? "");
+        Volatile.Write(ref pinData, EncodePins(Book, day));
         Volatile.Write(ref hudText, Book is { ShareHud: true } && pins.Length != 0 ? Book.Summary(day) : "");
     }
 
@@ -424,6 +426,8 @@ internal sealed partial class Feature : IDisposable
         try {itemNeeds?.UnregisterFunc();}catch{}
         listener?.Dispose();
         sender?.Dispose();
+        try { tracker?.UnregisterFunc(); } catch { }
+        try { pinSettings?.UnregisterFunc(); } catch { }
         try { hud?.UnregisterFunc(); } catch { }
         try { duo?.UnregisterFunc(); } catch { }
         try { duoProgress?.UnregisterFunc(); } catch { }
