@@ -183,7 +183,7 @@ internal sealed partial class Feature
                     color:done==chain.Length?Mint:Ink))inspect=inspect==chain[0].Id?0:chain[0].Id;
                 y+=51;
                 if(inspect!=chain[0].Id)continue;
-                var tools=AchievementPlan.Tools(AchievementPlan.Activity(current),current.Id);
+                var tools=AchievementPlan.RelatedTools(current,AchievementPlan.Activity(current));
                 Line(tools.Length==0?"No supporting plugin identified":string.Join(" · ",tools));
                 Line($"Final reward · {chain[^1].Reward}",Gold);
                 foreach(var r in chain)

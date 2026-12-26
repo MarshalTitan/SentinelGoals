@@ -20,9 +20,12 @@ internal static class SurfaceTests
             if (!io.Fonts.Build()) throw new InvalidOperationException("Font build");
             var options = new Settings();
             using var feature = Demo.Create(options);
+            var watch=feature.achievements!;
+            watch.Catalog[998]=new(998,"Tradecraft sample","Complete 20 tradecraft levequests.",0,
+                "Crafting","Title",0,Prize.Title,1UL<<8,20,10,24,1,true);
             using var panel = new SentinelPanel(options, "Sentinel Goals", feature.Pages, () => { }, feature.Draw) { Open = true };
             foreach (var (width, height, scale) in new[] { (1920, 1080, 1f), (2560, 1440, 1.25f), (3840, 2160, 2f) })
-            foreach (var theme in new[] { 2, 1, 3, 4, 0, 5, ThemeSpec.LiquidCrystalIndex })
+            foreach (var theme in Enumerable.Range(0,ThemeSpec.BuiltIns.Count+1))
             foreach (var size in new[] { .85f, 1f, 1.35f })
             {
                 io.DisplaySize = new Vector2(width, height);
@@ -32,10 +35,11 @@ internal static class SurfaceTests
                 options.Height = size == 1f ? 974 : 520;
                 options.Design.TextScale = size;
                 options.Theme = Math.Min(2,theme);
-                using var preview = Appearance.Preview(theme==5 ? ThemeSpec.BuiltIns[2] with {Accent=0xffbb88}:ThemeSpec.BuiltIns[theme]);
+                using var preview = Appearance.Preview(theme==ThemeSpec.BuiltIns.Count ? ThemeSpec.BuiltIns[2] with {Accent=0xffbb88}:ThemeSpec.BuiltIns[theme]);
                 panel.Open = true;
                 for (int page = 0; page <= feature.Pages.Length + 1; page++)
                 {
+                    if(page==5 && !feature.FocusAchievement(998,()=>{})) throw new Exception("Leve preview unavailable");
                     options.Page = Math.Min(page, feature.Pages.Length);
                     options.Minimized = page > feature.Pages.Length;
                     for (int pass = 0; pass < 2; pass++)

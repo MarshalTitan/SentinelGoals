@@ -430,6 +430,7 @@ internal sealed partial class Feature : IDisposable
         try { pinSettings?.UnregisterFunc(); } catch { }
         try { hud?.UnregisterFunc(); } catch { }
         try { duo?.UnregisterFunc(); } catch { }
+        try { leveProgress?.UnregisterFunc(); } catch { }
         try { duoProgress?.UnregisterFunc(); } catch { }
         try { syncEndpoint?.UnregisterFunc(); } catch { }
         try { roster?.UnregisterFunc(); } catch { }

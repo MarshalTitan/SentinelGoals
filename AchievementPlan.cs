@@ -119,6 +119,12 @@ internal static class AchievementPlan
         Trains = ["SentinelTrain", "SRankSentinel"], Maps = ["SentinelSpoils"], Duties = ["SentinelFarms"],
         Leves = ["SentinelLeves"], Workshop = ["SentinelWorkshop"], Azure = ["SentinelAzure"],
         PvP = ["PvPSentinel"], Fish = ["SentinelScheduler"];
+    internal static string[] RelatedTools(AchievementInfo info,Pursuit p)
+    {
+        var tools=Tools(p,info.Id);
+        return info.Leve && !tools.Contains("SentinelLeves") ? ["SentinelLeves", ..tools] : tools;
+    }
+
     internal static string[] Tools(Pursuit p, uint id) => p switch
     {
         Pursuit.Hunts => id is >= 969 and <= 972 or >= 983 and <= 986 or 1261 or 1262 or 1911 or 1914 or

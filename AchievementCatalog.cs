@@ -1,3 +1,4 @@
+using Dalamud.Game;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 
@@ -7,7 +8,7 @@ namespace SentinelGoals;
 internal enum Prize { None = 0, Mount = 1, Minion = 2, Title = 4, Item = 8 }
 
 internal sealed record AchievementInfo(uint Id, string Name, string Requirement, uint Icon, string Category,
-    string Reward, uint RewardIcon, Prize Prizes, ulong Jobs, int? SheetTarget, int Points, uint CategoryId = 0, uint Kind = 0)
+    string Reward, uint RewardIcon, Prize Prizes, ulong Jobs, int? SheetTarget, int Points, uint CategoryId = 0, uint Kind = 0, bool Leve = false)
 {
     public bool Matches(string search, string? category, int job, Prize prize)
         => (category == null || Category == category)
@@ -39,6 +40,13 @@ internal sealed record AchievementInfo(uint Id, string Name, string Requirement,
         return mask;
     }
 
+    internal static bool LeveRequirement(string text)
+        => text.Contains("levequest",StringComparison.OrdinalIgnoreCase) ||
+           text.Contains(" leves",StringComparison.OrdinalIgnoreCase) ||
+           text.Contains("guildleve",StringComparison.OrdinalIgnoreCase) ||
+           text.Contains("battleleve",StringComparison.OrdinalIgnoreCase) ||
+           text.Contains("company leve",StringComparison.OrdinalIgnoreCase);
+
     public static IEnumerable<int> Build(IDataManager data, Action<AchievementInfo> add, Action<int, string> job)
     {
         foreach (var j in data.GetExcelSheet<ClassJob>())
@@ -65,6 +73,11 @@ internal sealed record AchievementInfo(uint Id, string Name, string Requirement,
             if (name.Length > 0) categories[cat.RowId] = group.Length > 0 ? $"{group} · {name}" : name;
             yield return 1;
         }
+        // Read the same English criterion as Sentinel Leves. Names and all
+        // displayed requirements still come from the current client locale.
+        Lumina.Excel.ExcelSheet<Achievement>? english=null;
+        try { english=data.GetExcelSheet<Achievement>(ClientLanguage.English); }
+        catch { /* Missing translation data cannot block the local catalog. */ }
         foreach (var a in data.GetExcelSheet<Achievement>())
         {
             if (a.RowId == 0 || string.IsNullOrWhiteSpace(a.Name.ToString()))
@@ -96,7 +109,8 @@ internal sealed record AchievementInfo(uint Id, string Name, string Requirement,
                 a.Icon, categories.GetValueOrDefault(a.AchievementCategory.RowId, "Other"),
                 reward, icon, prize, groups.GetValueOrDefault(a.AchievementTarget.RowId),
                 threshold is > 0 and <= Goal.Max ? (int)threshold : null, a.Points,
-                a.AchievementCategory.RowId, kinds.GetValueOrDefault(a.AchievementCategory.RowId)));
+                a.AchievementCategory.RowId, kinds.GetValueOrDefault(a.AchievementCategory.RowId),
+                LeveRequirement(english?.GetRowOrDefault(a.RowId)?.Description.ExtractText() ?? a.Description.ExtractText())));
             yield return 1;
         }
     }

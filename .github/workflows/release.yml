@@ -26,7 +26,8 @@ jobs:
         run: |
           $dest = "$env:AppData\XIVLauncher\addon\Hooks\dev"
           New-Item -ItemType Directory -Path $dest -Force | Out-Null
-          Invoke-WebRequest 'https://goatcorp.github.io/dalamud-distrib/latest.zip' -OutFile "$env:RUNNER_TEMP/dev.zip"
+          Invoke-WebRequest -MaximumRetryCount 4 -RetryIntervalSec 6 -Uri 'https://raw.githubusercontent.com/goatcorp/dalamud-distrib/def51a4c46309bc091803ca4b83df5154387699c/latest.zip' -OutFile "$env:RUNNER_TEMP/dev.zip"
+          if ((Get-FileHash "$env:RUNNER_TEMP/dev.zip" -Algorithm SHA256).Hash -ne 'e91ca4fc52599221dd754f54c9c965b17ca8329479047b7da75f44082cdcea96') { throw 'Dalamud fixture mismatch' }
           Expand-Archive "$env:RUNNER_TEMP/dev.zip" -DestinationPath $dest
           python .github/package.py prepare
       - run: dotnet restore tests/Tests.csproj --locked-mode

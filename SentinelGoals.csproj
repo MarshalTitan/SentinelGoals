@@ -18,7 +18,7 @@
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="Tests" />
     <None Include="assets/icon.png" CopyToOutputDirectory="PreserveNewest" />
-    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.9.2]" />
-    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.9.2]" />
+    <PackageReference Include="MarshalTitan.SentinelCore" Version="[0.10.0.1]" />
+    <PackageReference Include="MarshalTitan.SentinelCore.UI" Version="[0.10.0.1]" />
   </ItemGroup>
 </Project>

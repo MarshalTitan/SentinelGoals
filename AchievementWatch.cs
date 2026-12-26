@@ -30,7 +30,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     private long requestedAt;
     private DateTimeOffset? lastSaved;
     internal void Recheck() => nextScan = 0;
-    internal readonly Dictionary<uint, (DateTimeOffset At, string Reason)> Checks = [];
+    internal readonly Dictionary<uint, (DateTimeOffset At, string Reason, bool Valid)> Checks = [];
     private readonly Dictionary<uint, int> misses = [];
     private readonly Dictionary<uint, long> retry = [];
     internal bool StartSync(long now)
@@ -60,9 +60,13 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         nextList = now + 60000;
     }
 
+    internal bool FreshCounter(uint id, DateTimeOffset now)
+        => !misses.ContainsKey(id) && Checks.TryGetValue(id,out var check) && check.Valid &&
+           now>=check.At && now-check.At<=TimeSpan.FromMinutes(5);
+
     internal void Miss(uint id, long now, string reason)
     {
-        Checks[id] = (DateTimeOffset.UtcNow, reason);
+        Checks[id] = (DateTimeOffset.UtcNow, reason, false);
         if (misses.GetValueOrDefault(id) == 0) retry[id] = now + 30000;
         misses[id] = misses.GetValueOrDefault(id) + 1;
         ++Revision;
@@ -223,7 +227,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         foreach (var goal in journal.Goals)
             if (goal.Achievement && !goal.Archived && goal.Row == sample.Id && !goal.Accepts(sample, day)) return false;
         Readings[sample.Id] = sample;
-        Checks[sample.Id] = (DateTimeOffset.UtcNow, "Valid client counter.");
+        Checks[sample.Id] = (DateTimeOffset.UtcNow, "Valid client counter.", true);
         misses.Remove(sample.Id);
         retry.Remove(sample.Id);
         if (sample.Current == sample.Required && Completed?.Contains(sample.Id) != true) nextScan = 0;

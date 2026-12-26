@@ -19,6 +19,7 @@ internal static class SyncTests
             && AchievementPlan.InScope(row with { CategoryId = 38 }, 4, null)
             && AchievementPlan.InScope(row with { Id = 843, CategoryId = 9 }, 0, false)
             && AchievementPlan.InScope(row with { CategoryId = 0 }, 6, null), "Removed, event, shared Crystalline Conflict and unknown categories");
+        CheckLeves(check);
         var prefs = new Settings();
         using var feature = new Feature(prefs, () => {}, null, null, null, null, null, null, null, null, null);
         feature.SelectCharacter(101);
@@ -92,5 +93,48 @@ internal static class SyncTests
             Feature.OpenTool("SentinelAzure", x => x == "Sentinel.SentinelAzure.OpenSettings.v1", _ => ++invoked > 0)
             && invoked == 0 && Feature.OpenTool("SentinelLeves", _ => false, cmd => cmd == "/sentinelleves"),
             "Reviewed IPC or fixed command only, with a safe fallback independent of Hub");
+    }
+
+    private static void CheckLeves(Action<bool,string> check)
+    {
+        var row=new AchievementInfo(998,"Test","Complete tradecraft levequests.",0,"Tradecraft","",0,
+            Prize.None,0,50,10,24,1,true);
+        check(new[]{"Complete 30 levequests","Complete 12 battleleves","Earn gil from levequests",
+            "Complete company leves","Complete fieldcraft leves","Complete guildleves"}.All(AchievementInfo.LeveRequirement)
+            && !AchievementInfo.LeveRequirement("Reach level 100"),"Recognize leve criteria without matching level milestones");
+        using var feature=new Feature(new Settings(),()=>{},null,null,null,null,null,null,null,null,null);
+        feature.SelectCharacter(42);
+        var watch=feature.achievements=new(null!,null!,null!);
+        watch.Catalog[row.Id]=row;
+        watch.BuiltIndex();
+        var book=feature.Book!;
+        string Read()=>feature.CounterForLeves(row.Id,DateTimeOffset.UtcNow);
+        check(Read()=="" && feature.CounterForLeves(0,DateTimeOffset.UtcNow)=="","Unread counters stay unknown");
+        check(watch.Record(book,new(row.Id,0,50),Goal.Day) && Read()=="0|50","Measured zero remains distinct");
+        check(watch.Record(book,new(row.Id,17,50),Goal.Day) && Read()=="17|50" && feature.CounterForDuo(row.Id)=="",
+            "Local Leves progress contains counts only and does not opt into Duo");
+        check(feature.CounterForLeves(row.Id,DateTimeOffset.UtcNow.AddMinutes(6))=="","Do not export stale progress");
+        watch.Catalog[row.Id]=row with { Leve=false };
+        check(Read()=="","Unrelated counters stay private");
+        watch.Catalog[row.Id]=row with { CategoryId=55 };
+        check(Read()=="","Reject retired leve achievements");
+        watch.Catalog[row.Id]=row with { SheetTarget=40 };
+        check(Read()=="","Reject conflicting thresholds");
+        watch.Catalog[row.Id]=row;
+        watch.Miss(row.Id,100,"timeout");
+        watch.Inspect(row.Id);
+        check(Read()=="","Old value remains hidden during a retry");
+        check(watch.Record(book,new(row.Id,19,50),Goal.Day) && Read()=="19|50","A successful counter recovers the reading");
+        feature.OnUnlock(row.Id);
+        check(Read()=="","An unlock suppresses stale contradictory counters");
+        check(watch.Record(book,new(row.Id,50,50),Goal.Day) && Read()=="50|50","Completed matching counter");
+        check(AchievementPlan.RelatedTools(row,Pursuit.Crafting).SequenceEqual(new[]{"SentinelLeves","SentinelWorkshop"}) &&
+            AchievementPlan.RelatedTools(row,Pursuit.Battleleves).Length==1,"Preview and production shortcuts without duplicate buttons");
+        int opens=0;
+        check(Feature.PreviewLeve(row,id=>id==row.Id,_=>{opens++;return false;}) && opens==0 &&
+            Feature.PreviewLeve(row,_=>throw new Exception(),id=>id=="SentinelLeves") &&
+            !Feature.PreviewLeve(row with {Leve=false},_=>true,_=>true),"Preview by row ID and safe fallback to Leves");
+        feature.SelectCharacter(43);
+        check(Read()=="","Changing character clears local progress");
     }
 }

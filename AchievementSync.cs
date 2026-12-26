@@ -17,7 +17,7 @@ internal sealed partial class Feature
     private readonly IDalamudPluginInterface? pluginInterface;
     private ICommandManager? commandManager;
     private ICallGateProvider<bool>? syncEndpoint;
-    private ICallGateProvider<uint, string>? duoProgress;
+    private ICallGateProvider<uint, string>? duoProgress, leveProgress;
 
     private void OnNativeUnlock(RowRef row)
     {
@@ -50,6 +50,17 @@ internal sealed partial class Feature
             duoProgress.RegisterFunc(id => ReadyForSync() ? CounterForDuo(id) : "");
         }
         catch { /* Duo is optional. */ }
+        try
+        {
+            var endpoint = pi.GetIpcProvider<uint, string>("Sentinel.SentinelGoals.LeveProgress.v1");
+            endpoint.RegisterFunc(id =>
+            {
+                try { return ReadyForSync() ? CounterForLeves(id, DateTimeOffset.UtcNow) : ""; }
+                catch { return ""; }
+            });
+            leveProgress=endpoint;
+        }
+        catch { /* Leves is optional. */ }
     }
 
     private bool ReadyForSync() => !disposed && framework?.IsInFrameworkUpdateThread == true &&
@@ -61,6 +72,20 @@ internal sealed partial class Feature
         var goal = Book.Goals.FirstOrDefault(g => g.Achievement && g.Row == id && !g.Archived && g.ShareCounter);
         return goal is { HasValue: true, CountBehindUnlock: false } && verified.Contains(goal)
             ? FormattableString.Invariant($"{goal.Current}|{goal.Target}") : "";
+    }
+
+    // Local and read-only. No network requests, journal text, saved counters or
+    // inferred zeros. Only a recent validated client reading can leave this watch.
+    internal string CounterForLeves(uint id, DateTimeOffset now)
+    {
+        if (disposed || character==0 || id==0 || Book is not {} journal ||
+            achievements is not { Built:true } watch || watch.Pending==id ||
+            !watch.Catalog.TryGetValue(id,out var info) || !info.Leve ||
+            AchievementPlan.Classify(info)!=Availability.Current ||
+            !watch.Readings.TryGetValue(id,out var sample) || !sample.Valid || sample.Id!=id ||
+            !watch.FreshCounter(id,now) || (info.SheetTarget is int expected && expected!=sample.Required) ||
+            (sample.Current<sample.Required && (watch.Completed?.Contains(id)==true || journal.Earned.Contains(id)))) return "";
+        return FormattableString.Invariant($"{sample.Current}|{sample.Required}");
     }
 
     internal void SyncComplete(int count, int total, bool changed)
@@ -164,17 +189,35 @@ internal sealed partial class Feature
             commandManager.ProcessCommand(command));
     }
 
+    internal static bool PreviewLeve(AchievementInfo info, Func<uint,bool> preview, Func<string,bool> open)
+    {
+        if (!info.Leve || info.Id==0 || AchievementPlan.Classify(info)!=Availability.Current) return false;
+        try { if(preview(info.Id)) return true; } catch { }
+        return open("SentinelLeves");
+    }
+
+    private bool OpenLeve(AchievementInfo info)
+    {
+        if (pluginInterface==null || !ReadyForSync()) return false;
+        return PreviewLeve(info, id =>
+        {
+            var gate=pluginInterface.GetIpcSubscriber<uint,bool>("Sentinel.SentinelLeves.Achievement.v1");
+            return gate.HasFunction && gate.InvokeFunc(id);
+        },OpenTool);
+    }
+
     private float PluginOptions(ObsidianCanvas c, Journal journal, AchievementInfo info, Pursuit activity, float y)
     {
-        var tools = AchievementPlan.Tools(activity, info.Id);
+        var tools = AchievementPlan.RelatedTools(info, activity);
         if (tools.Length == 0 || AchievementPlan.Classify(info) != Availability.Current) return y;
         for (int i = 0; i < tools.Length; ++i)
         {
             var id = tools[i];
             var title = HubDirectory.Find(id)?.Name ?? id;
             c.Text(title, 15, y + 20, 20, c.Width - 277, Ink, bold: true);
-            if (c.Button($"open{info.Id}-{id}", "Open Relevant Plugin", c.Width - 252, y, 239, 40, color: Mint))
-                openStatus = OpenTool(id) ? $"Opened {title}." : $"{title} is unavailable. Load the plugin and try again.";
+            bool preview = info.Leve && id=="SentinelLeves";
+            if (c.Button($"open{info.Id}-{id}", preview ? "Review in Leves" : "Open Relevant Plugin", c.Width - 252, y, 239, 40, color: Mint))
+                openStatus = (preview ? OpenLeve(info) : OpenTool(id)) ? $"Opened {title}." : $"{title} is unavailable. Load the plugin and try again.";
             y += 49;
         }
         if (openStatus.Length != 0)
