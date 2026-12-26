@@ -8,6 +8,12 @@ To rebuild an installed version, open the [release tags](https://github.com/Mars
 
 Track long-term FFXIV progress per character. The dashboard shows what remains, the pace you have recorded and activities that could advance several goals. Goals runs independently of Sentinel Hub. It never queues duties, controls your character or starts another plugin's workflow.
 
+## Levequest achievements · 0.2.4.0
+
+Expand an eligible achievement and select **Review in Leves** to preview it. With a matching version of Sentinel Leves this opens that achievement directly. If the preview is unavailable, Goals can still open the plugin. Review the requirements and stop condition before choosing a route. This shortcut never starts a queue or changes the selected stopping condition.
+
+When Goals receives a valid progress counter from this character, Leves can read the current and required counts through the local `Sentinel.SentinelGoals.LeveProgress.v1` channel. It accepts a numeric achievement ID and returns `current|required` or an empty response. The channel exposes only checked levequest counters from the last five minutes. Loading, pending, stale, conflicted and missing readings remain unknown. Use **Read** on the achievement while idle to request a fresh count. The client’s unlock list remains the source of completion status.
+
 ## Getting started
 
 1. Enter `/sgoals` after logging in.
