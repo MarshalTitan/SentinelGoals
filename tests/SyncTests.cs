@@ -98,10 +98,14 @@ internal static class SyncTests
     private static void CheckLeves(Action<bool,string> check)
     {
         var row=new AchievementInfo(998,"Test","Complete tradecraft levequests.",0,"Tradecraft","",0,
-            Prize.None,0,50,10,24,1,true);
-        check(new[]{"Complete 30 levequests","Complete 12 battleleves","Earn gil from levequests",
-            "Complete company leves","Complete fieldcraft leves","Complete guildleves"}.All(AchievementInfo.LeveRequirement)
-            && !AchievementInfo.LeveRequirement("Reach level 100"),"Recognize leve criteria without matching level milestones");
+            Prize.None,0,50,10,36,1,19);
+        check(row.Leve && !(row with { CategoryId=57 }).Leve && !(row with { SheetTarget=null }).Leve &&
+            !(row with { CounterKey=192 }).Leve && !(row with { CategoryId=51, CounterKey=142 }).Leve &&
+            (row with { CategoryId=20, CounterKey=13 }).Leve, "Use exact category, key and threshold for level-independent achievement routing");
+        check(Enumerable.Range(179,13).All(i=>(row with {CounterKey=(uint)i}).Leve) &&
+            Enumerable.Range(51,3).All(i=>(row with { CategoryId=(uint)i,CounterKey=(uint)i+90 }).Leve &&
+                (row with { CategoryId=(uint)i,CounterKey=(uint)i+187 }).Leve),
+            "Include all individual job and matching Grand Company counter families across languages");
         using var feature=new Feature(new Settings(),()=>{},null,null,null,null,null,null,null,null,null);
         feature.SelectCharacter(42);
         var watch=feature.achievements=new(null!,null!,null!);
@@ -114,7 +118,7 @@ internal static class SyncTests
         check(watch.Record(book,new(row.Id,17,50),Goal.Day) && Read()=="17|50" && feature.CounterForDuo(row.Id)=="",
             "Local Leves progress contains counts only and does not opt into Duo");
         check(feature.CounterForLeves(row.Id,DateTimeOffset.UtcNow.AddMinutes(6))=="","Do not export stale progress");
-        watch.Catalog[row.Id]=row with { Leve=false };
+        watch.Catalog[row.Id]=row with { CounterKey=0 };
         check(Read()=="","Unrelated counters stay private");
         watch.Catalog[row.Id]=row with { CategoryId=55 };
         check(Read()=="","Reject retired leve achievements");
@@ -133,7 +137,7 @@ internal static class SyncTests
         int opens=0;
         check(Feature.PreviewLeve(row,id=>id==row.Id,_=>{opens++;return false;}) && opens==0 &&
             Feature.PreviewLeve(row,_=>throw new Exception(),id=>id=="SentinelLeves") &&
-            !Feature.PreviewLeve(row with {Leve=false},_=>true,_=>true),"Preview by row ID and safe fallback to Leves");
+            !Feature.PreviewLeve(row with {CounterKey=0},_=>true,_=>true),"Preview by row ID and safe fallback to Leves");
         feature.SelectCharacter(43);
         check(Read()=="","Changing character clears local progress");
     }

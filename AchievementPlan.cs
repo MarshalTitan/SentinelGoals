@@ -98,6 +98,13 @@ internal static class AchievementPlan
         if (azure || row.Id is >= 2194 and <= 2211 or 2244 or >= 2446 and <= 2473
             or >= 2725 and <= 2738 or >= 3316 and <= 3329 || row.Jobs == (1UL << 36))
             return Pursuit.BlueMage;
+        if(row.Leve) return row.CounterKey switch
+        {
+            19 or >=181 and <=188 => Pursuit.Crafting,
+            179 or 189 or 190 => Pursuit.Gathering,
+            191 => Pursuit.Fishing,
+            _ => Pursuit.Battleleves
+        };
         return row.CategoryId switch
         {
             2 or 49 => Pursuit.Dungeons,

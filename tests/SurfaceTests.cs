@@ -22,7 +22,7 @@ internal static class SurfaceTests
             using var feature = Demo.Create(options);
             var watch=feature.achievements!;
             watch.Catalog[998]=new(998,"Tradecraft sample","Complete 20 tradecraft levequests.",0,
-                "Crafting","Title",0,Prize.Title,1UL<<8,20,10,24,1,true);
+                "Crafting","Title",0,Prize.Title,1UL<<8,20,10,36,1,19);
             using var panel = new SentinelPanel(options, "Sentinel Goals", feature.Pages, () => { }, feature.Draw) { Open = true };
             foreach (var (width, height, scale) in new[] { (1920, 1080, 1f), (2560, 1440, 1.25f), (3840, 2160, 2f) })
             foreach (var theme in Enumerable.Range(0,ThemeSpec.BuiltIns.Count+1))

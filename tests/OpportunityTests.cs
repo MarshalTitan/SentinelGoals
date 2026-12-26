@@ -14,6 +14,10 @@ internal static class OpportunityTests
         for(uint i=1;i<=134;i++)
             log.Catalog[i]=new(i,"Title "+i,"Complete X",0,"Battle","Reward",0,i==90?Prize.Mount:Prize.None,
                 0,null,10,i<=65?2u:9u);
+        log.Catalog[11]=log.Catalog[11] with {CategoryId=36, CounterKey=19, SheetTarget=50};
+        log.Catalog[12]=log.Catalog[12] with {CategoryId=36, CounterKey=179, SheetTarget=50};
+        log.Catalog[13]=log.Catalog[13] with {CategoryId=36, CounterKey=18, SheetTarget=50};
+        log.Catalog[14]=log.Catalog[14] with {CategoryId=52, CounterKey=142, SheetTarget=50};
         log.Catalog[133]=log.Catalog[133] with {Kind=13};
         log.Catalog[134]=log.Catalog[134] with {Jobs=4};
         book.Goals.Add(new Goal{Row=5,Name="Private",Source=Counter.Achievement,Pinned=true});
@@ -30,6 +34,9 @@ internal static class OpportunityTests
         check(first.Length==64 && second.Length==64 && last.Length==3 &&
             first.Concat(second).Concat(last).Select(x=>x.RowId).ToHashSet().SetEquals(Enumerable.Range(1,131).Select(x=>(uint)x)),
             "All eligible IDs page exactly once across rank boundaries");
+        check(Page("Leve",0).Select(offer=>offer.RowId).ToHashSet().SetEquals(new uint[]{11,12,13,14}) &&
+            Page("Craft",0) is [{RowId:11}] && Page("Gather",0) is [{RowId:12}],
+            "Leve opportunities include tradecraft, fieldcraft and company rows without losing original categories");
         var pvp=Page("PvP",0);
         check(pvp.Length==64 && pvp.All(x=>x.RowId>=66 && x.Category=="PvP") && Page("PvP",1).Length==2,
             "Category eligibility precedes the 64-row limit");

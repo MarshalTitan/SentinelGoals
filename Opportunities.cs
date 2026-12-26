@@ -61,7 +61,7 @@ internal sealed class OpportunityIndex
                 var rank=AchievementPlan.Rank(row,activity,current,goal,sample,1);
                 if(rank.JobUnlocked==false)continue;
                 ranked.Add(new(row,rank,goal?.Pinned==true,goal?.DueDay??0,
-                    activity!=Pursuit.Other || goal!=null || sample.Valid));
+                    row.Leve || activity!=Pursuit.Other || goal!=null || sample.Valid));
             }
             all=ranked.OrderByDescending(x=>x.Pinned).ThenByDescending(x=>x.Rank.Score).ThenBy(x=>x.Row.Id).ToArray();
             revision=watch.Revision;owner=book;job=activeJob;territory=area;expires=now+15000;
@@ -69,7 +69,8 @@ internal sealed class OpportunityIndex
 
         string key=defaults?"default":category;
         if(!categories.TryGetValue(key,out var filtered))
-            categories[key]=filtered=all.Where(x=>defaults?x.Suggested:Includes(category,x.Rank.Activity,x.Row.Prizes)).ToArray();
+            categories[key]=filtered=all.Where(x=>defaults ? x.Suggested :
+                category=="Leve" && x.Row.Leve || Includes(category,x.Rank.Activity,x.Row.Prizes)).ToArray();
         if(page*64>=filtered.Length)return [];
         if(pages.TryGetValue((key,page),out var cached))return cached;
         var list=new List<ActivityOffer>(64);
