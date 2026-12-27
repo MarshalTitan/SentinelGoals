@@ -14,7 +14,7 @@ internal sealed partial class Feature
     {
         try
         {
-            hubCounters = pi.GetIpcProvider<string, bool>("Sentinel.SentinelGoals.DrawHub.v1");
+            hubCounters = pi.GetIpcProvider<string, bool>(Production.DrawHub("SentinelGoals"));
             hubCounters.RegisterFunc(section =>
             {
                 if (section != "sync" || !ReadyForSync() || Book == null || achievements == null) return false;
@@ -97,7 +97,7 @@ internal sealed partial class Feature
         if (id == 0 || !ReadyForSync() || pluginInterface == null) return false;
         try
         {
-            var gate = pluginInterface.GetIpcSubscriber<uint,bool>("Sentinel.SentinelExchange.OpenVendorResults.v1");
+            var gate = pluginInterface.GetIpcSubscriber<uint,bool>(Production.VendorSearch);
             return gate.HasFunction && gate.InvokeFunc(id);
         }
         catch { return false; }

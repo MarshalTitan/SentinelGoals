@@ -301,6 +301,13 @@ internal sealed partial class Feature : IDisposable
         || conditions[ConditionFlag.Crafting] || conditions[ConditionFlag.Occupied] || conditions[ConditionFlag.WatchingCutscene]
         || conditions[ConditionFlag.WatchingCutscene78] || conditions[ConditionFlag.OccupiedInCutSceneEvent]);
 
+    internal IEnumerable<Pursuit> CurrentActivities()
+    {
+        if (conditions?[ConditionFlag.Fishing] == true) yield return Pursuit.Fishing;
+        if (conditions?[ConditionFlag.Crafting] == true) yield return Pursuit.Crafting;
+        if (conditions?[ConditionFlag.Gathering] == true) yield return Pursuit.Gathering;
+    }
+
     private int ReadWindow()
     {
         long now = Environment.TickCount64;

@@ -327,14 +327,14 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         bool totals = journal.Goals.Exists(g => g.Source == Counter.Achievements && !g.Archived);
         bool viewing = now < browsingUntil;
         bool auto = feature.Automatic && (feature.Background || viewing);
-        bool visiting = Syncing || totals || viewing || inspect != 0 || auto || explicitReads.Count != 0;
+        bool visiting = Syncing || requestResync || totals || viewing || inspect != 0 || auto || explicitReads.Count != 0;
         if (journal.PauseCounters && Pending == 0)
         {
             Hold = "Paused";
             nextPoll = now + 1000;
             return;
         }
-        nextPoll = now + (visiting || Pending != 0 ? 150 : 1000);
+        nextPoll = now + (Pending != 0 || inspect != 0 || viewing ? 150 : 500);
         if (!visiting && Pending == 0)
         {
             Hold = !feature.Automatic ? "Automatic sync off" : "Waiting for Achievements";
@@ -348,6 +348,8 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         var native = Native.Instance();
         if (native == null) { Message = NeedList; return; }
         bool occupied = feature.RequestsPaused;
+        if (occupied)
+            foreach (var kind in feature.CurrentActivities()) Activity(kind);
         if (wasBusy && !occupied)
         {
             foreach (var id in page) if (Eligible(id) && !misses.ContainsKey(id)) queue.Add(id);
@@ -411,13 +413,14 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         if (Pending != 0 || now < nextRequest || scan != null || Completed == null) return;
         if (native->ProgressRequestState == State.Requested) { Hold = "Native request in flight"; return; }
 
-        uint request = Pick(journal, now, auto, viewing);
-        if (request == 0) return;
+
         if (occupied || nativeLog)
         {
             if (inspect != 0) Message = "New requests wait until idle with the in-game achievement log closed.";
             return;
         }
+        uint request = Pick(journal, now, auto, viewing);
+        if (request == 0) return;
         if (!Catalog.ContainsKey(request))
         {
             inspect = 0;

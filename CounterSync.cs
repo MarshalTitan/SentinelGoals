@@ -170,7 +170,7 @@ internal sealed partial class AchievementWatch
             nextFocus = now + 30000;
             foreach (uint id in page) Enqueue(id, false, true);
         }
-        if (affected.Count == 0) return;
+        if (affected.Count == 0 || wasBusy) return;
         foreach (var row in Catalog.Values)
             if (Eligible(row.Id) && !misses.ContainsKey(row.Id) && affected.Contains(AchievementPlan.Activity(row)))
                 queue.Add(row.Id);
@@ -202,6 +202,7 @@ internal sealed partial class AchievementWatch
         }
         foreach (var id in explicitReads) if (Ready(id)) return id;
         if (!auto) return 0;
+        if (queue.Count == 0) return 0;
         if (viewing) foreach (var id in filtered) if (Ready(id)) return id;
         uint alternate = 0;
         foreach (var id in queue)

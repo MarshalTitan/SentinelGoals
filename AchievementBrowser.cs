@@ -322,7 +322,8 @@ internal sealed partial class Feature
         }
         goal.Archived = false;
         if (journal.Earned.Contains(goal.Row) || achievements?.Completed?.Contains(goal.Row) == true) OnUnlock(goal.Row);
-        if (achievements?.Readings.TryGetValue(goal.Row, out var sample) == true) OnReading(sample);
+        if (achievements?.Readings.TryGetValue(goal.Row, out var sample) == true &&
+            achievements.FreshCounter(goal.Row, DateTimeOffset.UtcNow)) OnReading(sample);
         if (!goal.Done) achievements?.Inspect(info.Id);
         selected = goal;
         SetPage(journal, goal);
