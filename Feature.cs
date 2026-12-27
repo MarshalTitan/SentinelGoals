@@ -160,6 +160,7 @@ internal sealed partial class Feature : IDisposable
 
     internal bool Automatic => settings.AutomaticCounters;
     internal bool Background => settings.BackgroundCounters;
+    internal bool AutoRead(bool viewing) => Automatic && (Background || viewing);
     internal void CacheChanged()
     {
         // Coalesce cache writes. Normal goal changes can still bring a flush forward.
@@ -294,12 +295,26 @@ internal sealed partial class Feature : IDisposable
     private bool Busy => providerBusy || busy.Count != 0 || RequestsPaused;
     // Optional workflow checks are only sampled while the dashboard is open.
     // Their last state cannot decide whether the client can currently serve a reading.
-    internal bool RequestsPaused => ChangingArea || duties?.IsDutyStarted == true
-        || client?.IsPvPExcludingDen == true || conditions != null &&
-        (conditions[ConditionFlag.InCombat] || conditions[ConditionFlag.BoundByDuty] || conditions[ConditionFlag.BoundByDuty56]
-        || conditions[ConditionFlag.BoundByDuty95] || conditions[ConditionFlag.Fishing] || conditions[ConditionFlag.Gathering]
-        || conditions[ConditionFlag.Crafting] || conditions[ConditionFlag.Occupied] || conditions[ConditionFlag.WatchingCutscene]
-        || conditions[ConditionFlag.WatchingCutscene78] || conditions[ConditionFlag.OccupiedInCutSceneEvent]);
+    internal bool RequestsPaused => CounterBlock.Length != 0;
+    internal string CounterBlock
+    {
+        get
+        {
+            if (ChangingArea) return "Changing areas";
+            if (client?.IsPvPExcludingDen == true) return "In PvP";
+            if (conditions?[ConditionFlag.InCombat] == true) return "In combat";
+            if (duties?.IsDutyStarted == true || conditions != null &&
+                (conditions[ConditionFlag.BoundByDuty] || conditions[ConditionFlag.BoundByDuty56] ||
+                 conditions[ConditionFlag.BoundByDuty95])) return "In a duty";
+            if (conditions == null) return "";
+            if (conditions[ConditionFlag.Fishing]) return "Fishing";
+            if (conditions[ConditionFlag.Gathering]) return "Gathering";
+            if (conditions[ConditionFlag.Crafting]) return "Crafting";
+            if (conditions[ConditionFlag.WatchingCutscene] || conditions[ConditionFlag.WatchingCutscene78] ||
+                conditions[ConditionFlag.OccupiedInCutSceneEvent]) return "Watching a cutscene";
+            return conditions[ConditionFlag.Occupied] ? "Game interaction in progress" : "";
+        }
+    }
 
     internal IEnumerable<Pursuit> CurrentActivities()
     {
@@ -339,13 +354,10 @@ internal sealed partial class Feature : IDisposable
         if (disposed) return;
         var now = Environment.TickCount64;
         if (saveAt > 0 && now >= saveAt) Flush();
-        var id = CurrentId();
-        if (id != character) SelectCharacter(id);
-        if (Book == null) return;
-        RollDay();
-        Drain();
-        if (game == null) return;
-        if (ChangingArea)
+        // During a zone change PlayerState can temporarily lose its content ID.
+        // Keep the current journal paused until the client settles. Logout still
+        // clears it immediately through LoggedOut and the normal sign-out path.
+        if (ChangingArea && client?.IsLoggedIn == true)
         {
             achievements?.Pause(now);
             scan?.Dispose();
@@ -353,11 +365,17 @@ internal sealed partial class Feature : IDisposable
             nextScan = now + 2000;
             return;
         }
+        var id = CurrentId();
+        if (id != character) SelectCharacter(id);
+        if (Book == null) return;
+        RollDay();
+        Drain();
         if (achievements != null)
         {
             try { achievements.Update(now, Book, this); }
-            catch { achievements.Backoff(now); }
+            catch (Exception ex) { achievements.Backoff(now, ex); }
         }
+        if (game == null) return;
         if (index == null && scan == null && now < nextScan) return;
         try
         {
@@ -436,6 +454,7 @@ internal sealed partial class Feature : IDisposable
         if (client != null) client.Logout -= LoggedOut;
         if (duties != null) duties.DutyCompleted -= Cleared;
         SelectCharacter(0);
+        achievements?.Replies.Dispose();
         planning?.Dispose();
         try {opportunityProvider?.UnregisterFunc();}catch{}
         try {achievementLink?.UnregisterFunc();}catch{}

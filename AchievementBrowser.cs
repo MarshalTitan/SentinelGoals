@@ -22,7 +22,7 @@ internal sealed partial class Feature
     private readonly Dictionary<uint, Recommendation> advice = [];
     private SyncTotals totals;
     private int unread;
-    private long reconsider;
+    private long lastBrowse;
     private string vendorStatus = "";
     private string openStatus = "";
     private uint configure;
@@ -36,7 +36,7 @@ internal sealed partial class Feature
         state = order = 1;
         totals = default;
         advice.Clear();
-        reconsider = 0;
+        lastBrowse = 0;
         openStatus = "";
         configure = 0;
         expanded = 0;
@@ -96,9 +96,12 @@ internal sealed partial class Feature
         return ImGui.Combo("##" + id, ref current, choices, choices.Length);
     }
 
-    internal static bool ShowResult(int mode, bool? complete, bool tracking, bool progressing) => mode switch
+    internal static bool ShowResult(int mode, bool? complete, bool tracking, bool progressing,
+        ProgressReading saved = default) => mode switch
     {
-        1 => complete == false,
+        // Let returning players browse last verified counters while the new list
+        // loads. Never turn a cached number into a live unlock or a confirmed flag.
+        1 => complete == false || complete == null && saved.Valid && saved.Current < saved.Required,
         2 => complete == true,
         3 => complete != true && progressing,
         4 => tracking,
@@ -110,6 +113,25 @@ internal sealed partial class Feature
     {
         if (tracked?.Unlocked == true || journal.Earned.Contains(id)) return true;
         return watch.Completed?.Contains(id);
+    }
+
+    internal static string CounterValue(AchievementInfo info, ProgressReading reading, bool? complete, Journal book)
+    {
+        if (reading.Valid && reading.Id == info.Id && (complete != true || reading.Current == reading.Required))
+            return $"{reading.Current:N0} / {reading.Required:N0} · {reading.Current * 100d / reading.Required:N0}%";
+        if (complete == true) return "Unlocked";
+        if (info.Prerequisites.Length > 0)
+            return $"{info.Prerequisites.Count(book.Earned.Contains)} / {info.Prerequisites.Length} confirmed";
+        return info.SheetTarget is int target ? $"— / {target:N0}" : "No reading";
+    }
+
+    // A counter changes the recommendation score. Don't move the result off screen
+    // just as its number arrives. A new visit, sort or filter gets fresh rankings.
+    internal static AchievementInfo[] StableOrder(AchievementInfo[]? previous, AchievementInfo[] ranked)
+    {
+        if (previous == null || ranked.Length != previous.Length) return ranked;
+        var current = ranked.Select(row => row.Id).ToHashSet();
+        return previous.All(row => current.Contains(row.Id)) ? previous : ranked;
     }
 
     private void Browser(ObsidianCanvas c, Journal journal)
@@ -169,7 +191,9 @@ internal sealed partial class Feature
         else azure.Reset();
         if (scope == 5 && state != 2) { state = 2; edited = true; }
         if (edited) { directRow=0;results = null; offset = 0; expanded = configure = 0; openStatus = ""; }
-        if (order == 1 && Environment.TickCount64 >= reconsider) results = null;
+        long now = Environment.TickCount64;
+        if (now - lastBrowse > 1500) results = null;
+        lastBrowse = now;
         if (revision != watch.Revision || results == null)
         {
             revision = watch.Revision;
@@ -193,7 +217,7 @@ internal sealed partial class Feature
                 if (!info.Matches(search, group == 0 ? null : categories[group], blue ? 0 : job, PrizeTypes[reward])) continue;
                 if (!AchievementPlan.InScope(info, scope, complete)) continue;
                 if (state == 6 ? measured || goal?.HasValue == true || !watch.Checks.ContainsKey(info.Id)
-                    : !ShowResult(state, complete, goal != null, progressing)) continue;
+                    : !ShowResult(state, complete, goal != null, progressing, r)) continue;
                 candidates.Add(info);
             }
             var context = Context();
@@ -206,19 +230,21 @@ internal sealed partial class Feature
                 advice[row.Id] = AchievementPlan.Rank(row, activity, context, tracked.GetValueOrDefault(row.Id),
                     watch.Readings.GetValueOrDefault(row.Id), overlaps[activity]);
             }
-            results = order switch
+            var ranked = order switch
             {
                 1 => candidates.OrderByDescending(x => advice[x.Id].Score).ThenBy(x => x.Id).ToArray(),
                 2 => candidates.OrderByDescending(x => advice[x.Id].Ratio).ThenBy(x => x.Id).ToArray(),
                 3 => candidates.OrderByDescending(x => x.Prizes != Prize.None).ThenByDescending(x => x.Points).ThenBy(x => x.Id).ToArray(),
                 _ => candidates.ToArray()
             };
-            reconsider = Environment.TickCount64 + 15000;
+            results = order is 1 or 2 ? StableOrder(results, ranked) : ranked;
         }
         DrawSync(c, journal, watch, compact, help);
         float y = filters + 67;
-        string note = watch.Message.Length > 0 ? watch.Message : watch.Completed == null ? "Loading completion flags…"
-            : journal.PauseCounters ? "Sync paused. Resume in Sync options."
+        string note = watch.CounterStatus(journal.PauseCounters, Automatic);
+        if (watch.Completed == null && state == 1 && results.Length > 0 && note.Length == 0)
+            note = "Last verified counts · Waiting for the new completion list…";
+        if (note.Length == 0) note = watch.Completed == null ? "Loading completion flags…"
             : state == 3 ? "Only measured partial counters appear below."
             : "Filtered results · Select a name for requirements and progress details.";
         c.Text(note, 5, y, 19, w - 155, Silver);
@@ -257,10 +283,7 @@ internal sealed partial class Feature
             if (!reading.Valid && goal is { HasValue: true, CountBehindUnlock: false, Target: > 0 })
                 reading = new(info.Id, (uint)goal.Current, (uint)goal.Target);
             if (complete == true && reading.Current < reading.Required) reading = default;
-            string value = reading.Valid ? $"{reading.Current:N0} / {reading.Required:N0} · {reading.Current * 100d / reading.Required:N0}%"
-                : complete == true ? "Unlocked"
-                : info.Prerequisites.Length > 0 ? $"{info.Prerequisites.Count(journal.Earned.Contains)} / {info.Prerequisites.Length} confirmed"
-                : info.SheetTarget is int count ? $"Target {count:N0}" : "No reading";
+            string value = CounterValue(info, reading, complete, journal);
             card.Text(value, compact ? 18 : w - 565, bottom, 19, compact ? w - 343 : 234, Silver, align: compact ? 0 : 1);
             if (reading.Valid || complete == true)
                 card.Meter(17, h - 9, w - 34, complete == true ? 1 : reading.Current / (float)reading.Required, Mint);

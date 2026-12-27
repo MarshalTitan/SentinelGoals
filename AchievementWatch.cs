@@ -27,6 +27,19 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
     internal int Retained { get; private set; }
     private int listAttempts;
     private long requestedAt;
+    internal readonly CounterReplies Replies = new();
+    private State observedSlot, observedList;
+    private uint observedId, dispatched;
+    private bool listAvailable;
+    internal string NativeStatus =>
+        $"List {observedList} · {(listAvailable ? "ready" : "waiting")} · {listAttempts} / 2 attempts" +
+        $"\nProgress slot {observedSlot} · Row #{observedId} · Last request #{dispatched}" +
+        $"\n{(Replies.Listening ? "Receive callback and slot polling" : "Slot polling")}";
+    internal string LastReply { get; private set; } = "No counter reply this session.";
+    internal string LastProblem { get; private set; } = "";
+    private string rejected = "";
+    private string stage = "reading the achievement list";
+
     private DateTimeOffset? lastSaved;
     internal void Recheck() => nextScan = 0;
     internal readonly Dictionary<uint, (DateTimeOffset At, string Reason, bool Valid)> Checks = [];
@@ -50,7 +63,7 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
     }
 
     internal bool NeedsNativeWindow(long now) =>
-        Message == NeedList && (!Syncing || now - requestedAt >= 10000);
+        Message == NeedList && listAttempts >= 2 && now >= nextList && (!Syncing || now - requestedAt >= 10000);
 
     internal bool CanRequestList(long now) => listAttempts < 2 && now >= nextList;
     internal void SentListRequest(long now)
@@ -65,6 +78,8 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
 
     internal void Miss(uint id, long now, string reason)
     {
+        if (Completed?.Contains(id) == true) { DropWork(id); return; }
+        LastProblem = $"Last failure · #{id} · {reason}";
         Checks[id] = (DateTimeOffset.UtcNow, reason, false);
         if (misses.GetValueOrDefault(id) == 0)
         {
@@ -83,14 +98,27 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
     private ProgressReading last;
     private IEnumerator<int>? builder, scan;
     private long allowAfter;
-    private const string NeedList = "Open Achievements in game to load your completion list.";
-    private const string NeedCount = "No number returned. Select this achievement in game, then try Read.";
+    private const string NeedList = "Waiting for the FFXIV achievement list…";
 
-    internal void Remember(uint id)
+    private void DropWork(uint id)
     {
         queue.Remove(id);
         explicitReads.Remove(id);
         retry.Remove(id);
+        misses.Remove(id);
+        due.Remove(id);
+        if (inspect == id) inspect = 0;
+        if (Pending == id)
+        {
+            // Ignore the in-flight reply, but never clear the game's slot or shorten its cooldown.
+            Pending = 0;
+            Replies.Clear();
+        }
+    }
+
+    internal void Remember(uint id)
+    {
+        DropWork(id);
         if (Completed == null || Completed.Add(id)) ++Revision;
     }
 
@@ -103,6 +131,12 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         Completed = null;
         Readings.Clear();
         ClearQueue();
+        Replies.Clear();
+        dispatched = observedId = 0;
+        observedSlot = observedList = State.Invalid;
+        listAvailable = false;
+        LastProblem = rejected = "";
+        LastReply = "No counter reply this session.";
         due.Clear();
         last = default;
         warm = Syncing = false;
@@ -133,7 +167,7 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         queue.Add(id);
         misses.Remove(id);
         retry.Remove(id);
-        Message = "Waiting for a free slot in the achievement log…";
+        Message = "";
         if (!Catalog.ContainsKey(id) && Built)
         {
             inspect = 0;
@@ -161,6 +195,9 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
     public void Pause(long now)
     {
         allowAfter = now + 2000;
+        if (listAttempts >= 2 && !listAvailable) listAttempts = 0;
+        Replies.Clear();
+        Hold = "Changing areas";
         warm = false;
         if (Pending != 0)
         {
@@ -175,16 +212,20 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         nextScan = 0;
     }
 
-    public void Backoff(long now)
+    public void Backoff(long now, Exception ex)
     {
+        var error = $"{ex.GetType().Name} while {stage}.";
+        LastProblem = error;
         scan?.Dispose();
         scan = null;
         builder?.Dispose();
         builder = null;
-        if (Pending != 0) Miss(Pending, now, "Client interrupted the request.");
+        if (Pending != 0) Miss(Pending, now, error);
+        Replies.Clear();
         Pending = 0;
         nextScan = 0;
-        Message = "Achievement data unavailable. Open Achievements in game and try again.";
+        Hold = "Achievement data unavailable. Retrying shortly.";
+        Message = "";
         allowAfter = now + 15000;
     }
 
@@ -227,8 +268,7 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         if (changed) lastSaved = now;
         journal.Earned.UnionWith(set);
         journal.LastAchievementSync = now;
-        if (Syncing || Message == NeedList)
-            Message = $"Synced {Catalog.Count:N0} entries · {set.Count:N0} confirmed. Counters update separately.";
+        Message = "";
         Syncing = false;
         PublishCompletions(set);
         foreach (var goal in journal.Goals)
@@ -242,7 +282,9 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         Completed = set;
         queue.RemoveWhere(id => !Eligible(id));
         explicitReads.IntersectWith(queue);
-        foreach (var id in retry.Keys.Where(set.Contains).ToArray()) retry.Remove(id);
+        if (Pending != 0 && set.Contains(Pending)) DropWork(Pending);
+        if (inspect != 0 && set.Contains(inspect)) DropWork(inspect);
+        foreach (var id in misses.Keys.Where(set.Contains).ToArray()) DropWork(id);
         ++Revision;
     }
 
@@ -250,16 +292,29 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         => sample.Valid && (sawChange || sample != before)
             && (requested == 0 || sample.Id == requested);
 
+    private string Rejection(Journal journal, ProgressReading sample, int day)
+    {
+        if (!sample.Valid) return $"Invalid counts {sample.Current} / {sample.Required}.";
+        if (!Catalog.TryGetValue(sample.Id, out var row)) return "Unknown achievement.";
+        if (row.SheetTarget is int expected && sample.Required != expected)
+            return $"Returned target {sample.Required} differs from sheet target {expected}.";
+        if ((journal.Earned.Contains(sample.Id) || Completed?.Contains(sample.Id) == true) &&
+            sample.Current < sample.Required) return "Partial count after a confirmed unlock.";
+        if (Readings.TryGetValue(sample.Id, out var prior))
+        {
+            if (sample.Required != prior.Required) return "Target differs from the last verified count.";
+            if (sample.Current < prior.Current) return "Counter regressed from the last verified count.";
+        }
+        foreach (var goal in journal.Goals)
+            if (goal.Achievement && !goal.Archived && goal.Row == sample.Id && !goal.Accepts(sample, day))
+                return "Counter conflicts with a tracked goal or its last reading date.";
+        return "";
+    }
+
     internal bool Record(Journal journal, ProgressReading sample, int day)
     {
-        if (!sample.Valid || !Catalog.TryGetValue(sample.Id, out var row) ||
-            row.SheetTarget is int expected && sample.Required != expected) return false;
-        if ((journal.Earned.Contains(sample.Id) || Completed?.Contains(sample.Id) == true) &&
-            sample.Current < sample.Required) return false;
-        if (Readings.TryGetValue(sample.Id, out var prior) &&
-            (sample.Required != prior.Required || sample.Current < prior.Current)) return false;
-        foreach (var goal in journal.Goals)
-            if (goal.Achievement && !goal.Archived && goal.Row == sample.Id && !goal.Accepts(sample, day)) return false;
+        rejected = Rejection(journal, sample, day);
+        if (rejected.Length != 0) return false;
         Readings[sample.Id] = sample;
         var at = DateTimeOffset.UtcNow;
         Checks[sample.Id] = (at, "Valid client counter.", true);
@@ -296,7 +351,9 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
     {
         inspect = 0;
         retry.Remove(request);
-        Pending = request;
+        Pending = dispatched = request;
+        Replies.Arm(request);
+        rejected = "";
         deadline = now + 8500;
         nextRequest = now + 3500;
         due[request] = now + (Completed?.Contains(request) == true ? 900000 : 180000);
@@ -317,17 +374,26 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
     public unsafe void Update(long now, Journal journal, Feature feature)
     {
         if (now < allowAfter) return;
+        stage = "building the local index";
         if (!Built && builder != null)
         {
             if (!Advance(ref builder, 16)) return;
             BuiltIndex();
         }
+        stage = "reading the completion list";
         if (scan != null && !Advance(ref scan, 64)) return;
         if (now < nextPoll) return;
         bool totals = journal.Goals.Exists(g => g.Source == Counter.Achievements && !g.Archived);
         bool viewing = now < browsingUntil;
-        bool auto = feature.Automatic && (feature.Background || viewing);
+        bool auto = feature.AutoRead(viewing);
         bool visiting = Syncing || requestResync || totals || viewing || inspect != 0 || auto || explicitReads.Count != 0;
+        if (!Built && (visiting || Readings.Count != 0))
+        {
+            // The sheet index is local. A paused character can browse saved counts.
+            stage = "building the local index";
+            builder = AchievementInfo.Build(data, a => Catalog[a.Id] = a, (id, name) => Jobs[id] = name).GetEnumerator();
+            return;
+        }
         if (journal.PauseCounters && Pending == 0)
         {
             Hold = "Paused";
@@ -340,14 +406,15 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
             Hold = !feature.Automatic ? "Automatic sync off" : "Waiting for Achievements";
             return;
         }
-        if (!Built)
-        {
-            builder = AchievementInfo.Build(data, a => Catalog[a.Id] = a, (id, name) => Jobs[id] = name).GetEnumerator();
-            return;
-        }
+        stage = "locating the native achievement manager";
         var native = Native.Instance();
-        if (native == null) { Message = NeedList; return; }
-        bool occupied = feature.RequestsPaused;
+        if (native == null) { Hold = "Waiting for the achievement manager."; Message = NeedList; return; }
+        observedList = native->State;
+        observedSlot = native->ProgressRequestState;
+        observedId = native->ProgressAchievementId;
+        stage = "checking game activity";
+        string block = feature.CounterBlock;
+        bool occupied = block.Length != 0;
         if (occupied)
             foreach (var kind in feature.CurrentActivities()) Activity(kind);
         if (wasBusy && !occupied)
@@ -357,17 +424,21 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
         }
         wasBusy = occupied;
         bool nativeLog = gui.GetAddonByName("Achievement") is { IsNull: false, IsVisible: true };
-        Hold = journal.PauseCounters ? "Paused" : occupied ? "Waiting for idle" :
-            nativeLog ? "Waiting for native log to close" : "";
-        if (!unlocks.IsAchievementListLoaded)
+        stage = "checking the completion list";
+        listAvailable = unlocks.IsAchievementListLoaded;
+        if (!listAvailable)
         {
+            Hold = PauseReason(block, nativeLog);
             Message = NeedList;
             if (Completed != null) { Completed = null; ++Revision; }
-            if (!journal.PauseCounters && !occupied && native->State == State.Invalid && CanRequestList(now) && !nativeLog)
+            if (observedList == State.Invalid && !journal.PauseCounters && !occupied && CanRequestList(now) && !nativeLog)
             {
+                stage = "requesting the completion list";
                 SentListRequest(now);
                 native->RequestCompletedAchievements();
+                observedList = native->State;
             }
+            if (Hold.Length == 0) Hold = ListWait(now, observedList);
             return;
         }
         listAttempts = 0;
@@ -377,9 +448,41 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
             scan = ReadCompletion(journal, feature).GetEnumerator();
             nextScan = now + 300000;
         }
-        Plan(now, journal, auto, viewing);
-
+        stage = "processing achievement progress";
         var sample = new ProgressReading(native->ProgressAchievementId, native->ProgressCurrent, native->ProgressMax);
+        uint request = PollCounters(now, journal, feature, auto, viewing, block, nativeLog,
+            native->ProgressRequestState, sample);
+        if (request == 0) return;
+        stage = "requesting achievement progress";
+        native->RequestAchievementProgress(request);
+        observedSlot = native->ProgressRequestState;
+        if (observedSlot != State.Loaded) sawChange = true;
+    }
+
+    internal string ListWait(long now, State state)
+    {
+        if (state == State.Requested) return "Waiting for FFXIV to return the completion list.";
+        if (state != State.Invalid) return "Waiting for Dalamud to confirm the completion list.";
+        if (listAttempts >= 2 && now >= nextList)
+        {
+            Syncing = false; // Allow Full resync to start a new bounded attempt.
+            return "Completion list unavailable after two attempts. Use Full resync to retry.";
+        }
+        return now < nextList ? $"Waiting for the completion list · {Math.Ceiling((nextList-now)/1000d):N0}s cooldown" : NeedList;
+    }
+
+    private static string PauseReason(string block, bool nativeLog) =>
+        nativeLog ? "FFXIV Achievements is open. Reading resumes when it closes." :
+        block.Length != 0 ? $"{block}. Reading will resume automatically." : "";
+
+    // Exercise the same scheduling and reply handling in tests without invoking the game.
+    internal uint PollCounters(long now, Journal journal, Feature feature, bool auto, bool viewing,
+        string block, bool nativeLog, State slot, ProgressReading sample)
+    {
+        Hold = journal.PauseCounters ? "Paused" : PauseReason(block, nativeLog);
+        if (journal.PauseCounters && Pending == 0) return 0;
+        if (auto && feature.Background && !journal.PauseCounters) StartLoginPass(journal);
+        Plan(now, journal, auto, viewing);
         if (!warm)
         {
             // Ignore the pre-existing slot on login, a character swap or an area transition.
@@ -387,48 +490,72 @@ internal sealed partial class AchievementWatch(IDataManager data, IUnlockState u
             sawChange = false;
             warm = true;
         }
-        if (native->ProgressRequestState != State.Loaded) sawChange = true;
-        else
+        observedSlot = slot;
+        observedId = sample.Id;
+        bool changed = sawChange || sample != last;
+        var captured = Replies.Take();
+        // A captured reply is itself evidence of freshness, even if the slot
+        // already belongs to another UI or the value was identical to last time.
+        var result = captured ?? sample;
+        bool late = Pending == 0 && retry.ContainsKey(result.Id);
+        if ((Pending != 0 || late) && (captured.HasValue || slot == State.Loaded && changed))
         {
-            if (Pending != 0 && IsFresh(last, sample, Pending, sawChange) && Catalog.ContainsKey(sample.Id))
+            if (Pending != 0 && result.Id != Pending)
             {
-                bool recorded = Record(journal, sample, Goal.Day);
-                if (recorded) { feature.CacheChanged(); feature.OnReading(sample); }
-                else if (Pending == sample.Id) Miss(sample.Id, now, "Counter conflicts with saved progress.");
-                if (Pending == sample.Id)
-                {
-                    Pending = 0;
-                    Message = recorded ? "" : "Reading disagrees with saved progress. Open the achievement in game to verify.";
-                }
+                rejected = $"Reply for #{result.Id} while waiting for #{Pending}.";
+                LastProblem = rejected;
             }
-            last = sample;
-            sawChange = false;
+            else if (Record(journal, result, Goal.Day))
+            {
+                LastReply = $"Verified #{result.Id} · {result.Current:N0} / {result.Required:N0} · " +
+                    (captured.HasValue ? "Receive callback" : "Slot polling");
+                if (Pending == result.Id) Pending = 0;
+                Replies.Clear();
+                feature.CacheChanged();
+                feature.OnReading(result);
+            }
+            else if (Pending == result.Id)
+            {
+                Miss(result.Id, now, rejected);
+                Replies.Clear();
+                Pending = 0;
+            }
+            else LastProblem = $"Late reply #{result.Id} · {rejected}";
         }
+        if (slot == State.Loaded) last = sample;
+        sawChange = slot != State.Loaded;
         if (Pending != 0 && now >= deadline)
         {
-            Miss(Pending, now, "Client returned no usable counter before timeout.");
+            string detail = rejected.Length > 0 ? rejected :
+                slot == State.Loaded && sample.Id == Pending ? "No fresh reply." : $"Slot {slot} · Row #{sample.Id}.";
+            Miss(Pending, now, $"Timeout. {detail}");
+            // A late reply remains admissible only while this ticket is waiting to retry.
+            if (!retry.ContainsKey(Pending)) Replies.Clear();
             Pending = 0;
-            Message = NeedCount;
         }
-        if (Pending != 0 || now < nextRequest || scan != null || Completed == null) return;
-        if (native->ProgressRequestState == State.Requested) { Hold = "Native request in flight"; return; }
-
-
-        if (occupied || nativeLog)
+        if (Pending != 0 || Hold.Length > 0 || scan != null || Completed == null) return 0;
+        if (slot is not (State.Invalid or State.Loaded))
         {
-            if (inspect != 0) Message = "New requests wait until idle with the in-game achievement log closed.";
-            return;
+            Hold = slot == State.Requested ? "Waiting for FFXIV’s current progress request to finish." :
+                $"Unrecognized native progress state {(int)slot}. Waiting for the slot.";
+            return 0;
         }
-        uint request = Pick(journal, now, auto, viewing);
-        if (request == 0) return;
+        if (now < nextRequest)
+        {
+            // Wake on the existing cooldown boundary instead of adding an idle poll to every row.
+            if (nextPoll > nextRequest) nextPoll = nextRequest;
+            return 0;
+        }
+        uint request = Pick(journal, now, auto, viewing, feature.Background);
+        if (request == 0) return 0;
         if (!Catalog.ContainsKey(request))
         {
             inspect = 0;
             Message = "This achievement is no longer in the game catalog.";
-            return;
+            return 0;
         }
+        Message = "";
         Schedule(request, now);
-        native->RequestAchievementProgress(request);
-        if (native->ProgressRequestState == State.Requested) sawChange = true;
+        return request;
     }
 }

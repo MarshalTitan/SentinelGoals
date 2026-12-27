@@ -44,16 +44,15 @@ internal sealed partial class Feature
                 watch.Replan();
                 Changed();
             }
+            ImGui.TextWrapped("With both options on, Goals checks every currently obtainable incomplete achievement at login, even with both windows closed. Saved counts stay visible during refresh.");
+            if (watch.LoginSummary is { Length: > 0 } login) ImGui.TextWrapped(login);
 
             string last = book.LastCounterSync is { } stamp ? $"{stamp.LocalDateTime:g}" : "no verified readings";
             string flags = book.LastAchievementSync is { } t ? $"{t.LocalDateTime:g}" : "waiting for list";
-            string wait = book.PauseCounters ? "Paused" : watch.Hold.Length > 0 ? watch.Hold :
-                watch.Pending != 0 ? $"Reading #{watch.Pending}" :
-                watch.Syncing || watch.Scanning ? "Syncing unlocks" :
-                watch.Remaining > 0 ? "Queued" : "Idle";
+            string wait = watch.CounterStatus(book.PauseCounters, automatic);
+            if (wait.Length == 0) wait = watch.Syncing || watch.Scanning ? "Syncing unlocks" : "Idle";
             ImGui.TextWrapped($"Goals · {wait} · {watch.Verified:N0} verified this session · {watch.Remaining:N0} waiting · {watch.Failures:N0} unavailable{watch.Estimate}");
             ImGui.TextWrapped($"Last successful sync · Unlocks {flags} · Counters {last}");
-            if (watch.Message.Length > 0) ImGui.TextWrapped(watch.Message);
             if (ImGui.Button(book.PauseCounters ? "Resume" : "Pause"))
             {
                 book.PauseCounters = !book.PauseCounters;
@@ -69,6 +68,16 @@ internal sealed partial class Feature
             else ImGui.TextWrapped("Open the Goals achievement list to select a page.");
             if (ImGui.Button("Refresh incomplete")) watch.RefreshIncomplete();
             ImGui.TextWrapped("Full resync checks every unlock and eligible unfinished counter. Close the native log to allow new checks. A timeout or unsupported counter stays unknown. Select a result for details.");
+            if (ImGui.TreeNode("Native request details"))
+            {
+                try
+                {
+                    ImGui.TextWrapped(watch.NativeStatus);
+                    ImGui.TextWrapped(watch.LastReply);
+                    if (watch.LastProblem.Length > 0) ImGui.TextWrapped(watch.LastProblem);
+                }
+                finally { ImGui.TreePop(); }
+            }
             if (watch.Failures > 0 && ImGui.TreeNode("Unavailable counters"))
             {
                 try

@@ -12,15 +12,79 @@ internal sealed partial class AchievementWatch
     private int pageOffset = -1;
     private AchievementInfo[]? source;
     private long nextPlan, nextFocus, lastSuccess;
+    // A single sweep per signed-in journal. This is an ordering of the existing
+    // queue, never a second source of native requests.
+    private uint[]? loginOrder;
     private int paceSamples;
     private double seconds;
     private bool requestResync, wasBusy;
     internal string Hold { get; private set; } = "";
-    internal int Verified { get; private set; }
+    internal int Verified => live.Count;
     internal int Remaining => queue.Count + (Pending != 0 && !queue.Contains(Pending) ? 1 : 0);
-    internal int Failures => misses.Count(p => p.Value >= 2);
+    internal int Failures => misses.Count(p => p.Value >= 2 && !Waiting(p.Key));
     internal bool HasPage => page.Length > 0;
     internal bool Waiting(uint id) => Pending == id || inspect == id || queue.Contains(id);
+    internal (int Verified, int Total, int Unavailable) LoginProgress
+    {
+        get
+        {
+            int verified = 0, total = 0, unavailable = 0;
+            if (loginOrder != null && Completed != null)
+                foreach (var id in loginOrder)
+                {
+                    if (Completed.Contains(id)) continue;
+                    total++;
+                    if (live.Contains(id)) verified++;
+                    else if (misses.GetValueOrDefault(id) >= 2 && !Waiting(id)) unavailable++;
+                }
+            return (verified, total, unavailable);
+        }
+    }
+
+    internal string LoginSummary
+    {
+        get
+        {
+            var (verified, total, unavailable) = LoginProgress;
+            if (loginOrder == null || Completed == null) return "";
+            return $"Login · {verified:N0} / {total:N0} verified" +
+                (unavailable == 0 ? "" : $" · {unavailable:N0} unavailable");
+        }
+    }
+
+    private void StartLoginPass(Journal book)
+    {
+        if (loginOrder != null || Completed == null) return;
+        // Match Incomplete + Currently obtainable, independently of any window or filters.
+        // Recheck even a recent cache once per login. Keep the old number on screen.
+        var ranks = new Dictionary<uint, int>();
+        foreach (var goal in book.Goals)
+            if (goal.Achievement && !goal.Archived && (goal.Pinned || !ranks.ContainsKey(goal.Row)))
+                ranks[goal.Row] = goal.Pinned ? 0 : 1;
+        loginOrder = Catalog.Values
+            .Where(row => !Completed.Contains(row.Id) && AchievementPlan.Classify(row) == Availability.Current)
+            .Select(row => row.Id)
+            .OrderBy(id => ranks.GetValueOrDefault(id, 2))
+            .ThenBy(id => Checks.TryGetValue(id, out var c) && c.Valid ? c.At : DateTimeOffset.MinValue)
+            .ThenBy(id => id).ToArray();
+        foreach (var id in loginOrder)
+            if (id != Pending && !live.Contains(id) && !misses.ContainsKey(id)) queue.Add(id);
+    }
+    internal string CounterStatus(bool paused, bool automatic)
+    {
+        if (paused) return "Sync paused. Resume in Sync options.";
+        if (Pending != 0) return Hold.Length == 0 ? $"Reading #{Pending}…" : $"#{Pending} · {Hold}";
+        if (!automatic && explicitReads.Count == 0) return "Automatic sync is off. Enable it in Sync options.";
+        if (Hold.Length != 0) return Hold;
+        if (Message.Length != 0) return Message;
+        if (Remaining == 0) return "";
+        if (HasPage && page.Any(Waiting))
+        {
+            int ready = page.Count(id => Readings.ContainsKey(id) || Completed?.Contains(id) == true);
+            return $"This page · {ready} / {page.Length} known · Checking progress…";
+        }
+        return "Checking other achievements…";
+    }
     internal void Replan() => nextPlan = nextFocus = nextPoll = 0;
     internal void Activity(Pursuit pursuit)
     {
@@ -33,11 +97,12 @@ internal sealed partial class AchievementWatch
         explicitReads.Clear();
         affected.Clear();
         live.Clear();
+        loginOrder = null;
         page = filtered = [];
         source = null;
         pageOffset = -1;
         nextPlan = nextFocus = lastSuccess = 0;
-        Verified = paceSamples = 0;
+        paceSamples = 0;
         seconds = 0;
         requestResync = wasBusy = false;
         Hold = "";
@@ -75,7 +140,6 @@ internal sealed partial class AchievementWatch
         queue.Remove(sample.Id);
         explicitReads.Remove(sample.Id);
         if (inspect == sample.Id) inspect = 0;
-        Verified++;
         long now = Environment.TickCount64;
         var elapsed = (now - lastSuccess) / 1000d;
         if (lastSuccess != 0 && elapsed is >= 3.5 and <= 10)
@@ -97,11 +161,13 @@ internal sealed partial class AchievementWatch
     internal string StateLabel(uint id, bool? complete)
     {
         if (complete == true) return "Completed";
-        if (complete == null) return "Unconfirmed";
-        if (id == Pending || inspect == id) return "Pending";
+        if (complete == null) return Readings.ContainsKey(id) ? "Last verified" : "Unconfirmed";
+        if (id == Pending) return Readings.ContainsKey(id) ? "Refreshing" : "Reading";
+        if (retry.ContainsKey(id)) return "Retry scheduled";
         if (Readings.TryGetValue(id, out var r))
-            return Stale(id) ? "Stale" : r.Current == 0 ? "Verified zero" : r.Current == r.Required ? "At cap" : "In progress";
-        if (queue.Contains(id)) return "Pending";
+            return Stale(id) || !live.Contains(id) ? "Last verified" :
+                r.Current == 0 ? "Verified zero" : r.Current == r.Required ? "At cap" : "In progress";
+        if (Waiting(id)) return "Queued";
         if (misses.ContainsKey(id)) return "Unavailable";
         return "Unread";
     }
@@ -131,8 +197,13 @@ internal sealed partial class AchievementWatch
         }
         else
         {
-            if (misses.ContainsKey(id)) return;
-            if (Checks.TryGetValue(id, out var c) && c.Valid && DateTimeOffset.UtcNow - c.At <
+            // A background timeout shouldn't force a manual Read for the rest of the login.
+            // Give a visible row one extra chance after two minutes. A third miss is final.
+            if (misses.TryGetValue(id, out var attempts) &&
+                (!priority || attempts != 2 || !Checks.TryGetValue(id, out var failed) ||
+                 DateTimeOffset.UtcNow - failed.At < TimeSpan.FromMinutes(2))) return;
+            // A restored value is useful immediately. Verify it once on first view this session.
+            if ((!priority || live.Contains(id)) && Checks.TryGetValue(id, out var c) && c.Valid && DateTimeOffset.UtcNow - c.At <
                 (priority ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(12))) return;
         }
         queue.Add(id);
@@ -179,7 +250,7 @@ internal sealed partial class AchievementWatch
         affected.Clear();
     }
 
-    internal uint Pick(Journal book, long now, bool auto, bool viewing)
+    internal uint Pick(Journal book, long now, bool auto, bool viewing, bool background = false)
     {
         if (book.PauseCounters || Pending != 0 || now < nextRequest) return 0;
         if (inspect != 0) return inspect;
@@ -187,12 +258,20 @@ internal sealed partial class AchievementWatch
             Eligible(id) && retry.GetValueOrDefault(id) <= now;
 
         if (viewing)
+        {
+            foreach (var id in page) if (Ready(id)) return id;
             foreach (var id in page)
-            {
-                if (Ready(id)) return id;
                 foreach (var child in Catalog[id].Prerequisites)
                     if (Ready(child)) return child;
-            }
+        }
+        // Finish unchecked rows before routine three-minute repolls can take
+        // every slot on a character with a long list of tracked achievements.
+        if (auto && background && queue.Count != 0 && loginOrder != null)
+            foreach (var id in loginOrder)
+                if (!live.Contains(id) && Ready(id)) return id;
+        // A full refresh must finish even if more than 51 tracked entries
+        // are already due for their next three-minute refresh.
+        foreach (var id in explicitReads) if (Ready(id)) return id;
         if (auto)
         {
             foreach (var g in book.Goals)
@@ -200,7 +279,6 @@ internal sealed partial class AchievementWatch
             uint tracked = Next(book, now, false);
             if (tracked != 0) return tracked;
         }
-        foreach (var id in explicitReads) if (Ready(id)) return id;
         if (!auto) return 0;
         if (queue.Count == 0) return 0;
         if (viewing) foreach (var id in filtered) if (Ready(id)) return id;

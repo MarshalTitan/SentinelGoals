@@ -17,7 +17,7 @@ public sealed class Plugin : IDalamudPlugin
         IDataManager dataManager,
         IDutyState dutyState,
         ICondition condition,
-        INotificationManager notificationManager, ITextureProvider textures, IGameGui gui)
+        INotificationManager notificationManager, ITextureProvider textures, IGameGui gui, IGameInteropProvider interop)
     {
         var settings = pi.GetPluginConfig() as Settings ?? new Settings();
         void Save() => pi.SavePluginConfig(settings);
@@ -31,6 +31,7 @@ public sealed class Plugin : IDalamudPlugin
             feature.ConnectItems(pi, dataManager, host.Reveal);
             feature.ConnectPlanning(pi,dataManager,host.Reveal);
             feature.ConnectAchievements(pi, commands);
+            feature.achievements?.Replies.Connect(interop);
         }
         catch { feature.Dispose(); throw; }
     }

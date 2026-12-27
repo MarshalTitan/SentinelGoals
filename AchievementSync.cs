@@ -147,7 +147,10 @@ internal sealed partial class Feature
             compact ? w - 32 : w * .49f - 16, Ink, align: compact ? 0 : 1);
         float y = compact ? 85 : 55;
         box.Text($"{totals.Started:N0} in progress  ·  {totals.Legacy:N0} legacy  ·  {totals.Unknown:N0} unconfirmed", 16, y, 18, w - 32, Silver);
-        box.Text($"{unread:N0} unread counters  ·  {watch.Remaining:N0} queued  ·  {watch.Failures:N0} unavailable{watch.Estimate}",
+        var counters = watch.LoginSummary is { Length: > 0 } login
+            ? $"{login}  ·  {unread:N0} unread"
+            : $"{unread:N0} unread counters  ·  {watch.Remaining:N0} queued  ·  {watch.Failures:N0} unavailable{watch.Estimate}";
+        box.Text(counters,
             16, y + 30, 18, w - 32, Silver);
         y += 36;
         bool running = watch.Syncing || watch.Scanning;
