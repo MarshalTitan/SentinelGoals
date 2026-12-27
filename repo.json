@@ -4,7 +4,7 @@
     "Name": "Sentinel Goals",
     "InternalName": "SentinelGoals",
     "AssemblyVersion": "0.3.0.0",
-    "Description": "Track personal progression, milestones and upcoming opportunities. Use /sgoals to open Sentinel Goals. Works independently of Sentinel Hub.",
+    "Description": "Track personal progression, milestones and upcoming opportunities. Use /sgoals to open Sentinel Goals. Refresh obtainable incomplete achievements after login with all windows closed. See verified counts and percentages, prioritize visible rows and control sync from Goals or Hub. Saved counts remain visible while waiting. Check Native request details for delays or missing replies. Sync full achievement lists, filter historical entries, inspect counter checks and open related Sentinel plugins. Review levequest achievements in Sentinel Leves with current verified counters. Works independently of Sentinel Hub.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelGoals",
     "Tags": [

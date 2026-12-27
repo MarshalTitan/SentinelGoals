@@ -10,13 +10,17 @@ Track long-term FFXIV progress per character. The dashboard shows what remains, 
 
 ## 0.3.1.0 · Automatic progress at login
 
-Check **Automatic sync** and **Continue in the background** in **Achievements → Sync options** or the same panel in Hub. Both default to on. Once the signed-in character's completion list is ready, Goals requests each currently obtainable incomplete achievement, including recently cached ones. Leave both plugin windows and FFXIV's achievement log closed. A paused character stays paused.
+Check **Automatic sync** and **Continue in the background** in **Achievements → Sync options** or use **Achievement sync** in Hub with `/shub sync`. Both default to on. Once the signed-in character's completion list is ready, Goals requests each currently obtainable incomplete achievement, including recently cached ones. Leave both plugin windows and FFXIV's achievement log closed. A paused character stays paused.
 
 The login total comes from the character's current list. It excludes completed, legacy, removed, limited and unknown entries. Separate counters can still be checked by the normal queue. Goals and Hub report unique verified readings for this login and unavailable results separately. At 3.5 seconds between requests, 124 first-time checks take a little over seven minutes at best. Busy periods, retries and game response time may extend the wait.
 
 On a return visit, Goals displays saved counts for this character as soon as the catalog is available, even while waiting for the completion list. **Last verified** distinguishes saved readings from live ones. Opening a page prioritizes those rows without starting the scan again. Pausing, changing areas and routine list updates preserve the pass. Background reading resumes when the game is free.
 
 A row displays **— / 20** until a validated response arrives. A real zero appears as **0 / 20**. Subsequent checks keep the last verified number visible. The status line in Goals and Hub identifies the current hold or the ID being read. Recommended and Closest to completion keep their order while the same set of achievements stays on screen. Reopen the list or change the sort to rank it again.
+
+### Windows release checks
+
+[Windows validation](https://github.com/MarshalTitan/SentinelGoals/actions/runs/52058195427/job/160964822727) passed 223 checks, 24 embedded sync frames and 2,016 interface combinations. The simulated login exercised 124 unique counters without a visible window, a second login using saved data, priority changes, interruptions and a large tracked list. The reply tests use synthetic numbers. They do not measure a player's actual progress.
 
 ### Checking a delayed counter
 
