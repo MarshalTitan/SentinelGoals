@@ -154,8 +154,16 @@ internal sealed partial class Feature : IDisposable
     {
         offers.Clear();
         Publish();
-        if (saveAt == 0) saveAt = Environment.TickCount64 + 1500;
+        if (saveAt == 0 || saveAt > Environment.TickCount64 + 1500) saveAt = Environment.TickCount64 + 1500;
         if (immediately) Flush();
+    }
+
+    internal bool Automatic => settings.AutomaticCounters;
+    internal bool Background => settings.BackgroundCounters;
+    internal void CacheChanged()
+    {
+        // Coalesce cache writes. Normal goal changes can still bring a flush forward.
+        if (saveAt == 0) saveAt = Environment.TickCount64 + 30000;
     }
 
     private void Flush()
@@ -200,6 +208,8 @@ internal sealed partial class Feature : IDisposable
         nextWindow = 0;
         character = id;
         Book = id == 0 ? null : settings.Open(id);
+        showCounterMenu = false;
+        if (Book != null) achievements?.RestoreCounters(Book, DateTimeOffset.UtcNow);
         Publish();
         lock (pending) accepting = id != 0 && !disposed;
     }
@@ -246,6 +256,7 @@ internal sealed partial class Feature : IDisposable
     private void Apply(Credit credit)
     {
         if (Book == null) return;
+        achievements?.Activity(credit.Kind.Describe().Activity);
         foreach (var goal in Book.Goals)
             if (credit.Matches(goal))
             {
@@ -433,6 +444,7 @@ internal sealed partial class Feature : IDisposable
         try { leveProgress?.UnregisterFunc(); } catch { }
         try { duoProgress?.UnregisterFunc(); } catch { }
         try { syncEndpoint?.UnregisterFunc(); } catch { }
+        try { hubCounters?.UnregisterFunc(); } catch { }
         try { roster?.UnregisterFunc(); } catch { }
         try { trackItem?.UnregisterFunc(); } catch { }
     }

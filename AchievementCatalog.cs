@@ -9,6 +9,9 @@ internal enum Prize { None = 0, Mount = 1, Minion = 2, Title = 4, Item = 8 }
 internal sealed record AchievementInfo(uint Id, string Name, string Requirement, uint Icon, string Category,
     string Reward, uint RewardIcon, Prize Prizes, ulong Jobs, int? SheetTarget, int Points, uint CategoryId = 0, uint Kind = 0, uint CounterKey = 0)
 {
+    internal uint RewardItem { get; init; }
+    internal uint[] Prerequisites { get; init; } = [];
+
     public bool Matches(string search, string? category, int job, Prize prize)
         => (category == null || Category == category)
            && (job == 0 || job is > 0 and < 64 && (Jobs & (1UL << job)) != 0)
@@ -102,12 +105,24 @@ internal sealed record AchievementInfo(uint Id, string Name, string Requirement,
             // A simple counter can show its sheet threshold while waiting. Never
             // interpret the operands of compound achievements as a numeric target.
             uint threshold = a.Type == 1 ? a.Data[0].RowId : 0;
+            // Type 2 carries achievement references in Key and up to eight Data entries.
+            // Other row types can store unrelated keys in the same columns.
+            var prerequisites = new List<uint>();
+            if (a.Type == 2)
+            {
+                prerequisites.Add(a.Key.RowId);
+                for (int i = 0; i < 8; ++i) prerequisites.Add(a.Data[i].RowId);
+            }
             add(new(a.RowId, a.Name.ToString(), a.Description.ToString().ReplaceLineEndings(" "),
                 a.Icon, categories.GetValueOrDefault(a.AchievementCategory.RowId, "Other"),
                 reward, icon, prize, groups.GetValueOrDefault(a.AchievementTarget.RowId),
                 threshold is > 0 and <= Goal.Max ? (int)threshold : null, a.Points,
                 a.AchievementCategory.RowId, kinds.GetValueOrDefault(a.AchievementCategory.RowId),
-                a.Key.RowId));
+                a.Key.RowId)
+            {
+                RewardItem = a.Item.RowId,
+                Prerequisites = prerequisites.Where(id => id != 0 && id != a.RowId).Distinct().ToArray()
+            });
             yield return 1;
         }
     }

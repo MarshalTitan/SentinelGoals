@@ -7,6 +7,8 @@ namespace SentinelGoals;
 public sealed class Settings : SentinelPreferences
 {
     public Dictionary<string, Journal> Characters { get; set; } = [];
+    public bool AutomaticCounters { get; set; } = true;
+    public bool BackgroundCounters { get; set; } = true;
     public bool HasAchievementPage { get; set; }
     public bool HasRoadmapPage {get;set;}
     public bool Overlay { get; set; }
@@ -33,6 +35,7 @@ public sealed class Settings : SentinelPreferences
             Characters[key] = journal = new();
         journal.Goals ??= [];
         journal.Earned ??= [];
+        journal.Counters ??= [];
         journal.NativeDates ??= [];
         journal.Plans ??= [];
         journal.Earned.Remove(0);
@@ -105,6 +108,9 @@ public sealed class Journal
     public Dictionary<uint,int> NativeDates {get;set;}=[];
     public Dictionary<uint,GoalOptions> Plans {get;set;}=[];
     public HashSet<uint> Earned { get; set; } = [];
+    public Dictionary<uint, VerifiedCounter> Counters { get; set; } = [];
+    public DateTimeOffset? LastCounterSync { get; set; }
+    public bool PauseCounters { get; set; }
     public DateTimeOffset? LastAchievementSync { get; set; }
     public bool ShareHud { get; set; }
     public bool ShareHudLabels { get; set; }

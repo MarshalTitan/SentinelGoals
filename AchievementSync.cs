@@ -33,6 +33,7 @@ internal sealed partial class Feature
     internal void ConnectAchievements(IDalamudPluginInterface pi, ICommandManager commands)
     {
         commandManager = commands;
+        ConnectCounterControls(pi);
         try
         {
             syncEndpoint = pi.GetIpcProvider<bool>("Sentinel.SentinelGoals.Sync.v1");
@@ -133,19 +134,22 @@ internal sealed partial class Feature
 
     private void DrawSync(ObsidianCanvas c, Journal journal, AchievementWatch watch, bool compact, bool help)
     {
-        var height = compact ? 167 : 128;
+        var height = compact ? 203 : 164;
         if (help) height += 49;
         var box = c.At(0, 66, c.Width, height);
         var w = box.Width;
         box.Fill(0, 0, w, height, Panel, 13, passive: true);
         box.Edge(0, 0, w, height, Rule, 13);
-        string left = $"{totals.Earned:N0} / {totals.Total:N0} confirmed";
+        string left = $"Catalog · {totals.Earned:N0} / {totals.Total:N0} confirmed";
         string right = $"{totals.Obtainable:N0} obtainable  ·  {totals.Remaining:N0} remaining";
-        box.Text(left, 16, 24, 21, compact ? w - 32 : w * .42f, Mint, bold: true);
-        box.Text(right, compact ? 16 : w * .43f, compact ? 54 : 24, 19,
-            compact ? w - 32 : w * .57f - 16, Ink, align: compact ? 0 : 1);
+        box.Text(left, 16, 24, 21, compact ? w - 32 : w * .5f, Mint, bold: true);
+        box.Text(right, compact ? 16 : w * .51f, compact ? 54 : 24, 19,
+            compact ? w - 32 : w * .49f - 16, Ink, align: compact ? 0 : 1);
         float y = compact ? 85 : 55;
         box.Text($"{totals.Started:N0} in progress  ·  {totals.Legacy:N0} legacy  ·  {totals.Unknown:N0} unconfirmed", 16, y, 18, w - 32, Silver);
+        box.Text($"{unread:N0} unread counters  ·  {watch.Remaining:N0} queued  ·  {watch.Failures:N0} unavailable{watch.Estimate}",
+            16, y + 30, 18, w - 32, Silver);
+        y += 36;
         bool running = watch.Syncing || watch.Scanning;
         string last = journal.LastAchievementSync is { } time ? $"Last sync {time.LocalDateTime:g}" : "No completed sync";
         if (watch.Retained > 0) last += $"  ·  {watch.Retained:N0} saved unlocks retained";
@@ -163,11 +167,11 @@ internal sealed partial class Feature
     {
         var evidence = complete == true ? "Unlock confirmed independently of the counter." :
             complete == false ? "Loaded list shows no unlock." : "No complete list yet.";
-        if (watch.Pending == info.Id) return evidence + " Counter request pending.";
+        if (watch.Waiting(info.Id)) return evidence + " Counter request pending.";
         if (watch.Checks.TryGetValue(info.Id, out var result))
             return $"{evidence} {result.Reason} Checked {result.At.LocalDateTime:g}.";
         if (goal?.HasValue == true) return $"{evidence} Last measured {Stamp(goal.LastReadDay)} UTC.";
-        return $"{evidence} Counter not checked this session. Use Read while idle.";
+        return $"{evidence} The game has not supplied a number. Use Read while idle to retry.";
     }
 
     internal static bool OpenTool(string id, Func<string, bool> request, Func<string, bool> command)

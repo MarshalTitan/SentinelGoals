@@ -21,7 +21,9 @@ internal sealed partial class Feature
     private int scope, order = 1;
     private readonly Dictionary<uint, Recommendation> advice = [];
     private SyncTotals totals;
+    private int unread;
     private long reconsider;
+    private string vendorStatus = "";
     private string openStatus = "";
     private uint configure;
     private uint expanded;
@@ -117,12 +119,16 @@ internal sealed partial class Feature
         watch?.Visit();
         bool compact = w < 850;
         c.Text("Achievements", 5, 34, compact ? 25 : 34, w - 300, bold: true);
-        bool refresh = c.Button("syncList", watch?.Syncing == true ? "Sync in progress" : "Sync All Achievements",
-            w - 286, 11, 281, 45, ObsidianIcon.Pulse, watch?.Syncing == true ? Muted : Mint);
-        if (refresh && watch?.StartSync(Environment.TickCount64) == true)
+        bool refresh = c.Button("syncList", showCounterMenu ? "Hide sync" : "Sync options",
+            w - 258, 11, 253, 45, ObsidianIcon.Pulse, Mint);
+        if (refresh) showCounterMenu = !showCounterMenu;
+        if (showCounterMenu && watch != null)
         {
-            Publish();
-            results = null;
+            c.Cursor(8, 75);
+            DrawCounterControls(journal, watch);
+            float end = (ImGui.GetCursorScreenPos().Y - c.Origin.Y) / c.Scale + 25;
+            c.At(0, 0, w, end).Finish();
+            return;
         }
         if (watch is not { Built: true })
         {
@@ -138,7 +144,7 @@ internal sealed partial class Feature
             jobNames = ["All jobs", "Blue Mage · Azure", .. watch.Jobs.Values];
         }
         bool help = watch.NeedsNativeWindow(Environment.TickCount64);
-        float top = 79 + (compact ? 167 : 128) + (help ? 49 : 0);
+        float top = 79 + (compact ? 203 : 164) + (help ? 49 : 0);
         float half = (w - 18) / 2;
         float field = compact ? half : (w - 38) / 4;
         float stride = field + 10;
@@ -171,6 +177,7 @@ internal sealed partial class Feature
             var search = filter.Trim();
             var candidates = new List<AchievementInfo>();
             totals = default;
+            unread = 0;
             foreach (var info in watch.Catalog.Values)
             {
                 var goal = tracked.GetValueOrDefault(info.Id);
@@ -179,6 +186,8 @@ internal sealed partial class Feature
                 bool progressing = measured ? r.Current > 0 && r.Current < r.Required :
                     goal is { HasValue: true, Current: > 0, Done: false } && goal.Current < goal.Target;
                 totals.Include(info, complete, progressing);
+                if (complete == false && !measured && goal?.HasValue != true &&
+                    AchievementPlan.Classify(info) == Availability.Current) unread++;
                 if(directRow!=0 && directRow!=info.Id)continue;
                 if (blue && !azure.Contains(info.Id)) continue;
                 if (!info.Matches(search, group == 0 ? null : categories[group], blue ? 0 : job, PrizeTypes[reward])) continue;
@@ -209,52 +218,55 @@ internal sealed partial class Feature
         DrawSync(c, journal, watch, compact, help);
         float y = filters + 67;
         string note = watch.Message.Length > 0 ? watch.Message : watch.Completed == null ? "Loading completion flags…"
-            : state == 3 ? "Only measured counters are shown. Use Read or select an entry in game."
-            : "Use Read to check a counter. Select a name for full requirements.";
+            : journal.PauseCounters ? "Sync paused. Resume in Sync options."
+            : state == 3 ? "Only measured partial counters appear below."
+            : "Filtered results · Select a name for requirements and progress details.";
         c.Text(note, 5, y, 19, w - 155, Silver);
         c.Text($"{results.Length:N0} results", w - 144, y, 20, 137, Mint, align: 1);
         y += 25;
         const int rows = 4;
         var entries = results;
         offset = Math.Clamp(offset, 0, Math.Max(0, entries.Length - 1) / rows * rows);
+        watch.Focus(entries, offset, rows, Environment.TickCount64);
         for (int i = offset; i < Math.Min(offset + rows, entries.Length); ++i)
         {
             var info = entries[i];
             var goal = journal.Goals.FirstOrDefault(g => g.Achievement && !g.Archived && g.Row == info.Id);
-            float h = compact ? 201 : 153;
+            float h = compact ? 215 : 169;
             var card = c.At(0, y, w, h);
             card.Fill(0, 0, w, h, Panel, 13, passive: true);
             card.Edge(0, 0, w, h, goal?.Pinned == true ? Mint : Rule, 13);
             DrawGameIcon(card, info.Icon, 17, 47, 60, ObsidianIcon.Star);
-            card.Text(info.Name, 93, 29, 24, w - 243, bold: true);
+            card.Text(info.Name, 93, 29, 24, w - 275, bold: true);
             var complete = Completion(watch, journal, info.Id, goal);
             var plan = advice[info.Id];
-            card.Text(complete == true ? "Completed" : complete == null ? "Unconfirmed" :
-                plan.Ratio >= 1 ? "At cap" : plan.Ratio > 0 ? "In progress" : "Incomplete",
-                w - 153, 29, 18, 136, complete == true ? Mint : Silver, align: 1);
+            card.Text(watch.StateLabel(info.Id, complete), w - 182, 29, 18, 165, complete == true ? Mint : Silver, align: 1);
             card.Text(info.Category + $"   ·   #{info.Id}   ·   {AchievementPlan.Label(info)}", 93, 62, 18, w - 106, Muted);
             card.Text(info.Requirement, 19, 94, 20, w - 38, Silver);
-            if (card.Hit("require" + i, 8, 5, w - 16, 105, "Requirements, recommendation, counter diagnostics and related plugins"))
+            if (card.Hit("require" + i, 8, 5, w - 16, 105))
             {
                 expanded = expanded == info.Id ? 0 : info.Id;
                 configure = 0;
-                openStatus = "";
+                openStatus = vendorStatus = "";
             }
-            float bottom = h - 25;
+            float bottom = h - 37;
             if (info.RewardIcon != 0) DrawGameIcon(card, info.RewardIcon, 16, 126, 32, ObsidianIcon.Bag);
             var labelX = info.RewardIcon == 0 ? 18 : 57;
-            card.Text(info.Reward, labelX, 126, 19, w - labelX - (compact ? 22 : 505), Gold);
-            string value = watch.Pending == info.Id ? "Checking…"
-                : complete == true && (!watch.Readings.TryGetValue(info.Id, out var found) || found.Current < found.Required)
-                && (goal == null || goal.CountBehindUnlock || !goal.HasValue) ? "Count unavailable"
-                : watch.Readings.TryGetValue(info.Id, out var reading) ? $"{reading.Current:N0} / {reading.Required:N0}"
-                : goal?.HasValue == true ? $"Saved · {goal.Figure}"
-                : watch.Checks.ContainsKey(info.Id) ? "Counter unavailable"
-                : info.SheetTarget is int count ? $"— / {count:N0}" : "Not checked";
-            card.Text(value, compact ? 18 : w - 494, bottom, 19, compact ? w - 329 : 189, Silver, align: compact ? 0 : 1);
-            if (card.Button("sample" + i, "Read", w - 286, bottom - 19, 89, 38)) watch.Inspect(info.Id);
-            if (card.Button("track" + i, goal == null ? "Add to Goals" : "View goal", w - 188, bottom - 19, 171, 38,
-                goal == null ? ObsidianIcon.Plus : ObsidianIcon.Right, Mint))
+            card.Text(info.Reward, labelX, 126, 19, w - labelX - (compact ? 22 : 575), Gold);
+            var reading = watch.Readings.GetValueOrDefault(info.Id);
+            if (!reading.Valid && goal is { HasValue: true, CountBehindUnlock: false, Target: > 0 })
+                reading = new(info.Id, (uint)goal.Current, (uint)goal.Target);
+            if (complete == true && reading.Current < reading.Required) reading = default;
+            string value = reading.Valid ? $"{reading.Current:N0} / {reading.Required:N0} · {reading.Current * 100d / reading.Required:N0}%"
+                : complete == true ? "Unlocked"
+                : info.Prerequisites.Length > 0 ? $"{info.Prerequisites.Count(journal.Earned.Contains)} / {info.Prerequisites.Length} confirmed"
+                : info.SheetTarget is int count ? $"Target {count:N0}" : "No reading";
+            card.Text(value, compact ? 18 : w - 565, bottom, 19, compact ? w - 343 : 234, Silver, align: compact ? 0 : 1);
+            if (reading.Valid || complete == true)
+                card.Meter(17, h - 9, w - 34, complete == true ? 1 : reading.Current / (float)reading.Required, Mint);
+            if (card.Button("sample" + i, "Read", w - 318, bottom - 19, 102, 38)) watch.Inspect(info.Id);
+            if (card.Button("track" + i, goal == null ? "Add goal" : "View goal", w - 207, bottom - 19, 190, 38,
+                color: Mint))
             {
                 Track(info, journal);
                 return;
@@ -270,6 +282,13 @@ internal sealed partial class Feature
                     ImGui.TextUnformatted(info.Requirement);
                     ImGui.TextUnformatted(info.Reward);
                     ImGui.TextUnformatted(ExplainCounter(watch, info, goal, complete));
+                    foreach (var id in info.Prerequisites) ImGui.TextUnformatted(Prerequisite(watch, journal, id));
+                    if (complete != true && info.RewardItem != 0)
+                    {
+                        if (ImGui.Button("Find reward vendors"))
+                            vendorStatus = FindVendor(info.RewardItem) ? "Opened Exchange." : "Load or update Sentinel Exchange.";
+                        if (vendorStatus.Length > 0) ImGui.TextUnformatted(vendorStatus);
+                    }
                     ImGui.TextUnformatted(plan.Reason);
                 }
                 finally { ImGui.PopTextWrapPos(); }

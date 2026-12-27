@@ -5,9 +5,8 @@ using State = FFXIVClientStructs.FFXIV.Client.Game.UI.Achievement.AchievementSta
 
 namespace SentinelGoals;
 
-// The game has one progress request slot. Never overwrite the game's data or
-// poll every achievement. Only ask about tracked goals or an explicit selection.
-internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, IGameGui gui)
+// The game has one progress request slot. Queue entries share this slot with manual Read.
+internal sealed partial class AchievementWatch(IDataManager data, IUnlockState unlocks, IGameGui gui)
 {
     internal readonly Dictionary<uint, AchievementInfo> Catalog = [];
     internal readonly SortedDictionary<int, string> Jobs = [];
@@ -43,7 +42,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         listAttempts = 0;
         requestedAt = now;
         nextPoll = nextScan = 0;
-        due.Clear();
+        requestResync = true;
         // Respect the single outstanding request and its cooldown.
         Message = Built ? "Checking the completion list…" : "Building the achievement index…";
         ++Revision;
@@ -61,13 +60,23 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     }
 
     internal bool FreshCounter(uint id, DateTimeOffset now)
-        => !misses.ContainsKey(id) && Checks.TryGetValue(id,out var check) && check.Valid &&
+        => live.Contains(id) && !misses.ContainsKey(id) && Checks.TryGetValue(id,out var check) && check.Valid &&
            now>=check.At && now-check.At<=TimeSpan.FromMinutes(5);
 
     internal void Miss(uint id, long now, string reason)
     {
         Checks[id] = (DateTimeOffset.UtcNow, reason, false);
-        if (misses.GetValueOrDefault(id) == 0) retry[id] = now + 30000;
+        if (misses.GetValueOrDefault(id) == 0)
+        {
+            retry[id] = now + 30000;
+            queue.Add(id);
+        }
+        else
+        {
+            retry.Remove(id);
+            queue.Remove(id);
+            explicitReads.Remove(id);
+        }
         misses[id] = misses.GetValueOrDefault(id) + 1;
         ++Revision;
     }
@@ -79,6 +88,9 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
 
     internal void Remember(uint id)
     {
+        queue.Remove(id);
+        explicitReads.Remove(id);
+        retry.Remove(id);
         if (Completed == null || Completed.Add(id)) ++Revision;
     }
 
@@ -90,6 +102,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         scan = null;
         Completed = null;
         Readings.Clear();
+        ClearQueue();
         due.Clear();
         last = default;
         warm = Syncing = false;
@@ -99,7 +112,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         retry.Clear();
         misses.Clear();
         Pending = inspect = 0;
-        nextPoll = nextScan = nextList = nextRequest = deadline = browsingUntil = 0;
+        nextPoll = nextScan = nextList = deadline = browsingUntil = 0;
         allowAfter = Environment.TickCount64 + 2000;
         Message = "";
         ++Revision;
@@ -108,17 +121,26 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     internal void BuiltIndex()
     {
         Built = true;
+        ValidateCache();
         ++Revision;
     }
 
     internal void Inspect(uint id)
     {
+        if (Pending == id || id == 0) return;
         inspect = id;
+        explicitReads.Add(id);
+        queue.Add(id);
         misses.Remove(id);
         retry.Remove(id);
         Message = "Waiting for a free slot in the achievement log…";
-        nextScan = 0;
-        if (!Catalog.ContainsKey(id) && Built) { inspect = 0; Message = "This achievement is no longer in the game catalog."; }
+        if (!Catalog.ContainsKey(id) && Built)
+        {
+            inspect = 0;
+            explicitReads.Remove(id);
+            queue.Remove(id);
+            Message = "This achievement is no longer in the game catalog.";
+        }
     }
 
     internal void Refresh(long when)
@@ -127,7 +149,13 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         due.Clear();
         if (when == 0) listAttempts = 0;
         nextList = Math.Max(nextList, when);
-        if (when > 0) allowAfter = when;
+        if (when > 0)
+        {
+            allowAfter = when;
+            foreach (var pursuit in new[] { Pursuit.Dungeons, Pursuit.Trials, Pursuit.Raids, Pursuit.PvP,
+                Pursuit.Fishing, Pursuit.DeepDungeons, Pursuit.BlueMage }) Activity(pursuit);
+        }
+        else Replan();
     }
 
     public void Pause(long now)
@@ -137,7 +165,8 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         if (Pending != 0)
         {
             due.Remove(Pending);
-            if (inspect == 0) inspect = Pending;
+            if (inspect == 0 && explicitReads.Contains(Pending)) inspect = Pending;
+            else if (Eligible(Pending)) queue.Add(Pending);
         }
         Pending = 0;
         scan?.Dispose();
@@ -152,6 +181,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         scan = null;
         builder?.Dispose();
         builder = null;
+        if (Pending != 0) Miss(Pending, now, "Client interrupted the request.");
         Pending = 0;
         nextScan = 0;
         Message = "Achievement data unavailable. Open Achievements in game and try again.";
@@ -198,7 +228,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         journal.Earned.UnionWith(set);
         journal.LastAchievementSync = now;
         if (Syncing || Message == NeedList)
-            Message = $"Synced {Catalog.Count:N0} entries · {set.Count:N0} confirmed. Tracked counters refresh separately.";
+            Message = $"Synced {Catalog.Count:N0} entries · {set.Count:N0} confirmed. Counters update separately.";
         Syncing = false;
         PublishCompletions(set);
         foreach (var goal in journal.Goals)
@@ -210,6 +240,9 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
     internal void PublishCompletions(HashSet<uint> set)
     {
         Completed = set;
+        queue.RemoveWhere(id => !Eligible(id));
+        explicitReads.IntersectWith(queue);
+        foreach (var id in retry.Keys.Where(set.Contains).ToArray()) retry.Remove(id);
         ++Revision;
     }
 
@@ -219,7 +252,8 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
 
     internal bool Record(Journal journal, ProgressReading sample, int day)
     {
-        if (!sample.Valid || !Catalog.ContainsKey(sample.Id)) return false;
+        if (!sample.Valid || !Catalog.TryGetValue(sample.Id, out var row) ||
+            row.SheetTarget is int expected && sample.Required != expected) return false;
         if ((journal.Earned.Contains(sample.Id) || Completed?.Contains(sample.Id) == true) &&
             sample.Current < sample.Required) return false;
         if (Readings.TryGetValue(sample.Id, out var prior) &&
@@ -227,7 +261,9 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         foreach (var goal in journal.Goals)
             if (goal.Achievement && !goal.Archived && goal.Row == sample.Id && !goal.Accepts(sample, day)) return false;
         Readings[sample.Id] = sample;
-        Checks[sample.Id] = (DateTimeOffset.UtcNow, "Valid client counter.", true);
+        var at = DateTimeOffset.UtcNow;
+        Checks[sample.Id] = (at, "Valid client counter.", true);
+        Success(journal, sample, at);
         misses.Remove(sample.Id);
         retry.Remove(sample.Id);
         if (sample.Current == sample.Required && Completed?.Contains(sample.Id) != true) nextScan = 0;
@@ -235,7 +271,7 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         return true;
     }
 
-    internal uint Next(Journal journal, long now)
+    internal uint Next(Journal journal, long now, bool includeRetries = true)
     {
         // Fair even when tracking more goals than fit in a single refresh interval.
         uint request = 0;
@@ -243,12 +279,14 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         foreach (var g in journal.Goals)
         {
             if (g.Archived || !g.Achievement || g.Done && (!g.CountBehindUnlock || !g.HasValue) || !Catalog.ContainsKey(g.Row)) continue;
+            if (misses.ContainsKey(g.Row) || Completed?.Contains(g.Row) == true ||
+                AchievementPlan.Classify(Catalog[g.Row]) is Availability.Legacy or Availability.Removed) continue;
             long eligible = due.GetValueOrDefault(g.Row);
             if (eligible > now || eligible >= oldest) continue;
             oldest = eligible;
             request = g.Row;
         }
-        if (request != 0) return request;
+        if (request != 0 || !includeRetries) return request;
         foreach (var pair in retry)
             if (pair.Value <= now && Catalog.ContainsKey(pair.Key)) return pair.Key;
         return 0;
@@ -287,9 +325,21 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         if (scan != null && !Advance(ref scan, 64)) return;
         if (now < nextPoll) return;
         bool totals = journal.Goals.Exists(g => g.Source == Counter.Achievements && !g.Archived);
-        bool visiting = Syncing || totals || now < browsingUntil || inspect != 0;
+        bool viewing = now < browsingUntil;
+        bool auto = feature.Automatic && (feature.Background || viewing);
+        bool visiting = Syncing || totals || viewing || inspect != 0 || auto || explicitReads.Count != 0;
+        if (journal.PauseCounters && Pending == 0)
+        {
+            Hold = "Paused";
+            nextPoll = now + 1000;
+            return;
+        }
         nextPoll = now + (visiting || Pending != 0 ? 150 : 1000);
-        if (!visiting && Pending == 0 && retry.Count == 0 && !journal.Goals.Exists(g => g.Achievement && !g.Archived)) return;
+        if (!visiting && Pending == 0)
+        {
+            Hold = !feature.Automatic ? "Automatic sync off" : "Waiting for Achievements";
+            return;
+        }
         if (!Built)
         {
             builder = AchievementInfo.Build(data, a => Catalog[a.Id] = a, (id, name) => Jobs[id] = name).GetEnumerator();
@@ -298,12 +348,20 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         var native = Native.Instance();
         if (native == null) { Message = NeedList; return; }
         bool occupied = feature.RequestsPaused;
+        if (wasBusy && !occupied)
+        {
+            foreach (var id in page) if (Eligible(id) && !misses.ContainsKey(id)) queue.Add(id);
+            due.Clear();
+        }
+        wasBusy = occupied;
+        bool nativeLog = gui.GetAddonByName("Achievement") is { IsNull: false, IsVisible: true };
+        Hold = journal.PauseCounters ? "Paused" : occupied ? "Waiting for idle" :
+            nativeLog ? "Waiting for native log to close" : "";
         if (!unlocks.IsAchievementListLoaded)
         {
             Message = NeedList;
             if (Completed != null) { Completed = null; ++Revision; }
-            if (!occupied && native->State == State.Invalid && CanRequestList(now)
-                && gui.GetAddonByName("Achievement") is not { IsNull: false, IsVisible: true })
+            if (!journal.PauseCounters && !occupied && native->State == State.Invalid && CanRequestList(now) && !nativeLog)
             {
                 SentListRequest(now);
                 native->RequestCompletedAchievements();
@@ -312,22 +370,12 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         }
         listAttempts = 0;
         if (Message == NeedList) Message = "";
-        if (now >= nextScan && scan == null)
+        if ((now >= nextScan || Completed == null || Syncing) && scan == null && !journal.PauseCounters)
         {
-            if (visiting) scan = ReadCompletion(journal, feature).GetEnumerator();
-            else
-            {
-                // Background tracking requires only the chosen rows.
-                var sheet = data.GetExcelSheet<Achievement>();
-                foreach (var g in journal.Goals)
-                    if (g.Achievement && !g.Archived && !g.Unlocked && Catalog.ContainsKey(g.Row)
-                        && sheet.GetRowOrDefault(g.Row) is { } a && unlocks.IsAchievementComplete(a))
-                        feature.OnUnlock(g.Row);
-            }
-            nextScan = now + 30000;
-        }
-        if (visiting && (Completed == null || Syncing) && scan == null)
             scan = ReadCompletion(journal, feature).GetEnumerator();
+            nextScan = now + 300000;
+        }
+        Plan(now, journal, auto, viewing);
 
         var sample = new ProgressReading(native->ProgressAchievementId, native->ProgressCurrent, native->ProgressMax);
         if (!warm)
@@ -340,10 +388,10 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
         if (native->ProgressRequestState != State.Loaded) sawChange = true;
         else
         {
-            if (IsFresh(last, sample, Pending, sawChange) && Catalog.ContainsKey(sample.Id))
+            if (Pending != 0 && IsFresh(last, sample, Pending, sawChange) && Catalog.ContainsKey(sample.Id))
             {
                 bool recorded = Record(journal, sample, Goal.Day);
-                if (recorded) feature.OnReading(sample);
+                if (recorded) { feature.CacheChanged(); feature.OnReading(sample); }
                 else if (Pending == sample.Id) Miss(sample.Id, now, "Counter conflicts with saved progress.");
                 if (Pending == sample.Id)
                 {
@@ -360,11 +408,12 @@ internal sealed class AchievementWatch(IDataManager data, IUnlockState unlocks, 
             Pending = 0;
             Message = NeedCount;
         }
-        if (Pending != 0 || now < nextRequest || native->ProgressRequestState == State.Requested) return;
+        if (Pending != 0 || now < nextRequest || scan != null || Completed == null) return;
+        if (native->ProgressRequestState == State.Requested) { Hold = "Native request in flight"; return; }
 
-        uint request = inspect != 0 ? inspect : Next(journal, now); // Tracked rows before retries.
+        uint request = Pick(journal, now, auto, viewing);
         if (request == 0) return;
-        if (occupied || gui.GetAddonByName("Achievement") is { IsNull: false, IsVisible: true })
+        if (occupied || nativeLog)
         {
             if (inspect != 0) Message = "New requests wait until idle with the in-game achievement log closed.";
             return;

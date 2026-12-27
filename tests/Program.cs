@@ -283,5 +283,6 @@ using (var item = new Feature(new(), () => {}, null, null, null, null, null, nul
     Check(item.DraftName=="" && item.RosterSummary()=="", "Switching character clears pending draft and Roster access");
 }
 SyncTests.Run(Check);
+CounterQueueTests.Run(Check);
 SentinelGoals.SurfaceTests.Run();
 Console.WriteLine($"{passed} Sentinel Goals checks passed");

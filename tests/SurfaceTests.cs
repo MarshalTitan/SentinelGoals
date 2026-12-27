@@ -54,6 +54,12 @@ internal static class SurfaceTests
                     }
                     count++;
                 }
+                ImGui.NewFrame();
+                ImGui.Begin("Goals controls");
+                feature.DrawCounterControls(feature.Book!,watch);
+                ImGui.End();
+                ImGui.Render();
+                count++;
                 foreach (bool locked in new[] { false, true })
                 foreach (bool mini in new[] { false, true })
                 {

@@ -30,7 +30,7 @@ internal sealed partial class Feature
         ConnectOpportunities(pi,reveal);
         planning=new(pi,"SentinelGoals",GoalsAdvice,id=>ReadyForSync() &&
             sheets.GetExcelSheet<Item>().GetRowOrDefault(id) is { } item && PrepareItem(item.Name.ExtractText(),reveal),
-            ()=>JsonSerializer.Serialize(new{settings.OverlayRows,settings.ReserveMinutes}), RestoreRoadmap);
+            ()=>JsonSerializer.Serialize(new{settings.OverlayRows,settings.ReserveMinutes,settings.AutomaticCounters,settings.BackgroundCounters}), RestoreRoadmap);
         try
         {
             sharedRoadmap=pi.GetIpcProvider<string>("Sentinel.SentinelGoals.Roadmap.v1");
@@ -49,10 +49,22 @@ internal sealed partial class Feature
         {
             using var d=JsonDocument.Parse(json);
             var el=d.RootElement;
-            if(el.ValueKind!=JsonValueKind.Object || el.EnumerateObject().Count()!=2 ||
+            if(el.ValueKind!=JsonValueKind.Object || el.EnumerateObject().Count() is not (2 or 4) ||
                !el.TryGetProperty("OverlayRows",out var row) || !row.TryGetInt32(out var rows) || rows is <1 or >6 ||
                !el.TryGetProperty("ReserveMinutes",out var time) || !time.TryGetInt32(out var minutes) || minutes is <0 or >120)return false;
-            if(apply){settings.OverlayRows=rows;settings.ReserveMinutes=minutes;Changed();}
+            bool auto=settings.AutomaticCounters, background=settings.BackgroundCounters;
+            if(el.EnumerateObject().Count()==4)
+            {
+                if(!el.TryGetProperty("AutomaticCounters",out var a) || !el.TryGetProperty("BackgroundCounters",out var b)) return false;
+                auto=a.GetBoolean(); background=b.GetBoolean();
+            }
+            if(apply)
+            {
+                settings.OverlayRows=rows; settings.ReserveMinutes=minutes;
+                settings.AutomaticCounters=auto; settings.BackgroundCounters=background;
+                achievements?.Replan();
+                Changed();
+            }
             return true;
         }
         catch(JsonException){return false;}
