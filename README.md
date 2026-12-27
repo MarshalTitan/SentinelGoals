@@ -8,15 +8,21 @@ To rebuild an installed version, open the [release tags](https://github.com/Mars
 
 Track long-term FFXIV progress per character. The dashboard shows what remains, the pace you have recorded and activities that could advance several goals. Goals runs independently of Sentinel Hub. It never queues duties, controls your character or starts another plugin's workflow.
 
-## Automatic progress at login
+## 0.3.1.0 · Automatic progress at login
 
-Enable **Automatic sync** and **Continue in the background** in **Achievements → Sync options** or the same panel in Hub. Both default to on. Once the signed-in character's completion list is ready, Goals requests each currently obtainable incomplete achievement, including recently cached ones. Leave both plugin windows and FFXIV's achievement log closed. A paused character stays paused.
+Check **Automatic sync** and **Continue in the background** in **Achievements → Sync options** or the same panel in Hub. Both default to on. Once the signed-in character's completion list is ready, Goals requests each currently obtainable incomplete achievement, including recently cached ones. Leave both plugin windows and FFXIV's achievement log closed. A paused character stays paused.
 
 The login total comes from the character's current list. It excludes completed, legacy, removed, limited and unknown entries. Separate counters can still be checked by the normal queue. Goals and Hub report unique verified readings for this login and unavailable results separately. At 3.5 seconds between requests, 124 first-time checks take a little over seven minutes at best. Busy periods, retries and game response time may extend the wait.
 
 On a return visit, Goals displays saved counts for this character as soon as the catalog is available, even while waiting for the completion list. **Last verified** distinguishes saved readings from live ones. Opening a page prioritizes those rows without starting the scan again. Pausing, changing areas and routine list updates preserve the pass. Background reading resumes when the game is free.
 
 A row displays **— / 20** until a validated response arrives. A real zero appears as **0 / 20**. Subsequent checks keep the last verified number visible. The status line in Goals and Hub identifies the current hold or the ID being read. Recommended and Closest to completion keep their order while the same set of achievements stays on screen. Reopen the list or change the sort to rank it again.
+
+### Checking a delayed counter
+
+Open `/shub sync` or **Goals → Achievements → Sync options** and expand **Native request details**. The completion list and progress slot have separate states. Check the last requested achievement ID, observed slot and last failure. The panel is local and omits character and account identifiers. If the receive listener is unavailable, the panel shows slot polling. Goals never clears an outstanding game request. A command already sent can finish while paused.
+
+To check a full login pass, enable both options before logout. Sign back in outside a duty and leave all achievement windows closed until the pass has had time to finish. Then open the sync panel and record the login total, verified count, unavailable count and any wait reason before comparing a few native entries. Use the same character again to check that saved counts remain visible during refresh. Automated tests simulate replies. Only the game can confirm the actual numbers.
 
 ## 0.3.0.0 · Automatic counter sync
 
@@ -45,7 +51,7 @@ When Goals receives a valid progress counter from this character, Leves can read
 
 ## Sync All Achievements
 
-To refresh the entire list, choose **Achievements → Sync options → Full resync**. The scan continues if you close the Goals window. When idle, Goals requests the completion list if needed. If the game does not supply it, click **Open Achievements**, then close the game's log after it loads. The progress bar shows the catalog scan. Reading individual progress counters is a separate, rate-limited operation. You can start the scan from Hub with the local `Sentinel.SentinelGoals.Sync.v1` function too.
+To refresh the entire list, choose **Achievements → Sync options → Full resync**. The scan continues if you close the Goals window. When idle, Goals requests the completion list if needed. If the completion list fails twice, review **Native request details** and use **Full resync** when the game is ready. The progress bar shows the catalog scan. Reading individual progress counters is a separate, rate-limited operation. You can start the scan from Hub with the local `Sentinel.SentinelGoals.Sync.v1` function too.
 
 The summary counts confirmed unlocks, currently obtainable entries, confirmed remaining entries, measured partial progress, Legacy and unconfirmed entries. It records the last successful scan per character. Scans interrupted by a transition discard partial results and restart. Previously confirmed unlocks are retained. The summary shows how many came from saved evidence when a fresh scan returned fewer.
 
@@ -75,7 +81,7 @@ While the filter is visible, Goals reads achievement IDs from the local `Sentine
 ### What the client can verify
 
 - The game supplies completion flags separately from numerical counters. Only a loaded list can confirm an incomplete entry. Loading the list can take several seconds. Opening the game’s Achievements window may be necessary.
-- The plugin checks the client’s single achievement progress slot for a fresh reply with the correct row ID, a positive maximum and a plausible current value. Inactive entries in the browser do not trigger mass progress requests. **In progress** is limited to measured counters, including saved tracked readings.
+- The plugin listens for the active achievement response and checks the client’s shared progress slot as a fallback. Only a fresh reply for the matching row with valid counts passes validation. **In progress** is limited to measured counters, including saved tracked readings.
 - An em dash or **Unavailable** means the client has not supplied a usable counter. The sheet can still describe the required actions and, for a simple counter, show its expected threshold. An unlock can be confirmed even without a number. A counter of zero is displayed only after a valid numerical reading.
 - Existing single-achievement goals keep their unlock evidence. A newly measured counter gets its own baseline. Local duty, hunt and other Sentinel events cannot advance the same native achievement a second time.
 

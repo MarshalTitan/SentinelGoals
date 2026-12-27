@@ -11,7 +11,6 @@ internal sealed class CounterReplies : IDisposable
 {
     internal sealed class Request(uint id)
     {
-        internal uint Id => id;
         private sealed record Reply(ProgressReading Reading);
         private Reply? reply;
 
@@ -27,14 +26,10 @@ internal sealed class CounterReplies : IDisposable
     private Request? active;
     private Hook<Native.Delegates.ReceiveAchievementProgress>? hook;
     internal bool Listening => hook != null;
-    internal Request Arm(uint id)
-    {
-        var request = new Request(id);
-        Volatile.Write(ref active, request);
-        return request;
-    }
+    internal Request? Active => Volatile.Read(ref active);
+    internal void Arm(uint id) => Volatile.Write(ref active, new Request(id));
     internal void Clear() => Volatile.Write(ref active, null);
-    internal ProgressReading? Take() => Volatile.Read(ref active)?.Take();
+    internal ProgressReading? Take() => Active?.Take();
 
     internal unsafe void Connect(IGameInteropProvider provider)
     {
@@ -57,7 +52,7 @@ internal sealed class CounterReplies : IDisposable
     {
         // Each dispatch gets a new object. A callback still returning during a
         // reset can only publish to its old, disconnected request.
-        var request = Volatile.Read(ref active);
+        var request = Active;
         hook!.Original(instance, id, current, maximum);
         request?.Receive(id, current, maximum);
     }

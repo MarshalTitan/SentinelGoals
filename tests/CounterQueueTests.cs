@@ -168,7 +168,7 @@ internal static class CounterQueueTests
         watch.Catalog[432] = Row(432) with { CategoryId = 38 }; // Outside Currently obtainable.
         watch.PublishCompletions([.. ids.Skip(3)]);
         check(Poll(1300000, hold: "In a duty") == 0 && watch.Readings.Count == 0 &&
-            watch.LoginProgress == (0,4,0), "A different character has its own dynamic incomplete count and empty cache");
+            watch.LoginProgress == (0,4,0) && watch.Remaining == 4 && !watch.Waiting(432), "A different character has its own dynamic incomplete count and empty cache");
         watch.Remember(300);
         check(!watch.Waiting(300) && watch.LoginProgress == (0,3,0),
             "An achievement unlocked mid-pass leaves both the queue and the incomplete total");

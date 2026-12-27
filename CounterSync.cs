@@ -234,7 +234,11 @@ internal sealed partial class AchievementWatch
         if (now >= nextPlan)
         {
             nextPlan = now + 600000;
-            foreach (uint id in Catalog.Keys) Enqueue(id, false);
+            // The unattended pass should end at the advertised total. Limited
+            // and unclassified rows remain available when viewed or tracked.
+            foreach (var row in Catalog.Values)
+                if (loginOrder == null || AchievementPlan.Classify(row) == Availability.Current)
+                    Enqueue(row.Id, false);
         }
         if (viewing && now >= nextFocus)
         {

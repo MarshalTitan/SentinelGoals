@@ -284,5 +284,6 @@ using (var item = new Feature(new(), () => {}, null, null, null, null, null, nul
 }
 SyncTests.Run(Check);
 CounterQueueTests.Run(Check);
+NativeCounterTests.Run(Check);
 SentinelGoals.SurfaceTests.Run();
 Console.WriteLine($"{passed} Sentinel Goals checks passed");
