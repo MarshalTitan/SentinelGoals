@@ -2,6 +2,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using SentinelCore.Ipc;
+using SentinelCore.UI;
 
 namespace SentinelGoals;
 
@@ -18,11 +19,17 @@ internal sealed partial class Feature
             hubCounters.RegisterFunc(section =>
             {
                 if (section != "sync" || !ReadyForSync() || Book == null || achievements == null) return false;
-                DrawCounterControls(Book, achievements);
+                DrawHubCounterControls(Book, achievements);
                 return true;
             });
         }
         catch { /* Standalone controls stay available. */ }
+    }
+
+    internal void DrawHubCounterControls(Journal book, AchievementWatch watch)
+    {
+        using var hostTheme = EmbeddedTheme.Inherit();
+        DrawCounterControls(book, watch);
     }
 
     internal void DrawCounterControls(Journal book, AchievementWatch watch)
@@ -32,13 +39,13 @@ internal sealed partial class Feature
         {
             watch.Visit();
             bool automatic = settings.AutomaticCounters, background = settings.BackgroundCounters;
-            if (ImGui.Checkbox("Automatic sync", ref automatic))
+            if (ObsidianStyle.Checkbox("Automatic sync", ref automatic))
             {
                 settings.AutomaticCounters = automatic;
                 watch.Replan();
                 Changed();
             }
-            if (ImGui.Checkbox("Continue in the background", ref background))
+            if (ObsidianStyle.Checkbox("Continue in the background", ref background))
             {
                 settings.BackgroundCounters = background;
                 watch.Replan();

@@ -110,7 +110,8 @@ internal static class SurfaceTests
             throw new Exception("Unexpected closed-window fixture");
 
         var frames = 0;
-        void Draw(string? activate = null)
+        const uint marker = 0xe34de3;
+        void Draw(string? activate = null, bool? expectSwitch = null)
         {
             ImGui.NewFrame();
             ImGui.SetNextWindowPos(new Vector2(20, 20), ImGuiCond.Always);
@@ -125,7 +126,18 @@ internal static class SurfaceTests
                 ImGui.PopID();
             }
             var before = (ctx.StyleVarStack.Size, ctx.ColorStack.Size, ctx.FontStack.Size, ctx.CurrentWindowStack.Size);
-            feature.DrawCounterControls(book, watch);
+            var owner = Appearance.Current;
+            var list = ImGui.GetWindowDrawList();
+            var start = list.VtxBuffer.Size;
+            feature.DrawHubCounterControls(book, watch);
+            if (expectSwitch is bool expected)
+            {
+                bool painted = false;
+                for (int i = start; i < list.VtxBuffer.Size; i++)
+                    painted |= (list.VtxBuffer[i].Col & 0xffffff) == marker;
+                if (painted != expected || Appearance.Current != owner || ObsidianStyle.Active)
+                    throw new Exception("Hub switch theme or standalone restoration mismatch");
+            }
             if (before != (ctx.StyleVarStack.Size, ctx.ColorStack.Size, ctx.FontStack.Size, ctx.CurrentWindowStack.Size))
                 throw new Exception($"Unbalanced embedded controls for {activate}");
             ImGui.EndChild();
@@ -140,6 +152,14 @@ internal static class SurfaceTests
             if (!applied()) throw new Exception($"No effect from embedded {label}");
         }
 
+        // Hub opens first. A different local preview must not determine the switches.
+        foreach (int host in new[] { Obsidian.Theme, 1, Obsidian.Theme })
+        {
+            using var preview = Appearance.Preview(ThemeSpec.BuiltIns[host] with { Toggle = marker });
+            using var publication = EmbeddedTheme.Publish(host, true);
+            using var owner = Appearance.Preview(ThemeSpec.BuiltIns[host == 1 ? Obsidian.Theme : 1]);
+            Draw(expectSwitch: host == Obsidian.Theme);
+        }
         Draw();
         Activate("Automatic sync", () => !settings.AutomaticCounters && !feature.AutoRead(true));
         Activate("Automatic sync", () => settings.AutomaticCounters);
